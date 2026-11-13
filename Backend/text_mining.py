@@ -1,0 +1,217 @@
+import os
+import re
+import string
+import joblib
+import numpy as np
+import pandas as pd
+from collections import Counter
+from nltk.corpus import stopwords
+from nltk.tokenize import RegexpTokenizer
+from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics import (
+    accuracy_score, precision_score, recall_score, f1_score,
+    confusion_matrix, classification_report
+)
+from sklearn.model_selection import train_test_split
+from sklearn.svm import LinearSVC
+
+TOKENIZER = RegexpTokenizer(r"[a-zA-ZÀ-ÿ0-9]+")
+
+
+class TextMiningService:
+    def __init__(self, model_dir="models"):
+        self.model_dir = model_dir
+        os.makedirs(model_dir, exist_ok=True)
+        self.model_path = os.path.join(model_dir, "spam_model.joblib")
+        self.stemmer = StemmerFactory().create_stemmer()
+        try:
+            self.stop_words = set(stopwords.words("indonesian"))
+        except LookupError:
+            self.stop_words = set()
+        # Tambahan kata umum Indonesia; dapat disesuaikan dengan karakteristik dataset.
+        self.stop_words.update({
+            "yg", "dgn", "dlm", " utk", "tdk", "gak", "nggak", "aja",
+            "nih", "sih", "nya", "kok", "deh", "dong"
+        })
+        self.vectorizer = None
+        self.classifier = None
+        self.metrics = None
+        self.training_info = None
+        self._load_model()
+
+    def preprocess(self, text):
+        text = str(text).lower()
+        text = re.sub(r"https?://\S+|www\.\S+", " URL ", text)
+        text = re.sub(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b", " EMAIL ", text)
+        text = re.sub(r"\b\d{5,}\b", " NUMBER ", text)
+        tokens = TOKENIZER.tokenize(text)
+        tokens = [t for t in tokens if t not in self.stop_words and len(t) > 1]
+        # Sastrawi digunakan untuk stemming bahasa Indonesia.
+        tokens = [self.stemmer.stem(t) for t in tokens]
+        return " ".join(tokens)
+
+    @staticmethod
+    def _normalize_label(value):
+        label = str(value).strip().lower()
+        mapping = {
+            "spam": "spam", "1": "spam", "yes": "spam",
+            "ham": "ham", "not spam": "ham", "non-spam": "ham",
+            "nonspam": "ham", "0": "ham", "no": "ham"
+        }
+        return mapping.get(label, label)
+
+    def train(self, df, text_column="text", label_column="label",
+              test_size=0.2, random_state=42):
+        if text_column not in df.columns or label_column not in df.columns:
+            raise ValueError(
+                f"Kolom tidak ditemukan. Kolom CSV tersedia: {', '.join(map(str, df.columns))}"
+            )
+        if not 0.1 <= test_size <= 0.4:
+            raise ValueError("test_size harus berada di antara 0.1 sampai 0.4.")
+
+        data = df[[text_column, label_column]].dropna().copy()
+        data[text_column] = data[text_column].astype(str).str.strip()
+        data[label_column] = data[label_column].map(self._normalize_label)
+        data = data[data[text_column] != ""]
+        data = data[data[label_column].isin(["spam", "ham"])]
+
+        if len(data) < 10:
+            raise ValueError("Dataset terlalu kecil. Sediakan minimal 10 baris berlabel spam/ham.")
+        if data[label_column].nunique() != 2:
+            raise ValueError("Dataset harus memiliki dua kelas: spam dan ham.")
+        if data[label_column].value_counts().min() < 2:
+            raise ValueError("Setiap kelas minimal harus memiliki 2 data.")
+
+        X = data[text_column].map(self.preprocess)
+        y = data[label_column]
+        if X.str.strip().eq("").any():
+            keep = X.str.strip().ne("")
+            X, y = X[keep], y[keep]
+        if y.value_counts().min() < 2:
+            raise ValueError("Data setelah preprocessing tidak cukup untuk kedua kelas.")
+
+        X_train, X_test, y_train, y_test = train_test_split(
+            X, y, test_size=test_size, random_state=random_state, stratify=y
+        )
+        self.vectorizer = TfidfVectorizer(
+            ngram_range=(1, 2), max_features=10000, sublinear_tf=True
+        )
+        X_train_vec = self.vectorizer.fit_transform(X_train)
+        X_test_vec = self.vectorizer.transform(X_test)
+
+        self.classifier = LinearSVC(class_weight="balanced", random_state=random_state)
+        self.classifier.fit(X_train_vec, y_train)
+        predictions = self.classifier.predict(X_test_vec)
+
+        labels = ["ham", "spam"]
+        cm = confusion_matrix(y_test, predictions, labels=labels)
+        self.metrics = {
+            "accuracy": round(float(accuracy_score(y_test, predictions)), 4),
+            "precision": round(float(precision_score(y_test, predictions, pos_label="spam", zero_division=0)), 4),
+            "recall": round(float(recall_score(y_test, predictions, pos_label="spam", zero_division=0)), 4),
+            "f1_score": round(float(f1_score(y_test, predictions, pos_label="spam", zero_division=0)), 4),
+            "confusion_matrix": {
+                "labels": labels,
+                "matrix": cm.tolist()
+            },
+            "classification_report": classification_report(
+                y_test, predictions, labels=labels, output_dict=True, zero_division=0
+            )
+        }
+        self.training_info = {
+            "total_data": int(len(data)),
+            "train_data": int(len(X_train)),
+            "test_data": int(len(X_test)),
+            "class_distribution": {
+                str(k): int(v) for k, v in y.value_counts().items()
+            },
+            "text_column": text_column,
+            "label_column": label_column,
+            "algorithm": "LinearSVC",
+            "vectorizer": "TF-IDF (unigram + bigram)"
+        }
+        joblib.dump({
+            "vectorizer": self.vectorizer,
+            "classifier": self.classifier,
+            "metrics": self.metrics,
+            "training_info": self.training_info
+        }, self.model_path)
+        return {"message": "Training berhasil.", "metrics": self.metrics,
+                "training_info": self.training_info}
+
+    def _load_model(self):
+        if os.path.exists(self.model_path):
+            artifact = joblib.load(self.model_path)
+            self.vectorizer = artifact["vectorizer"]
+            self.classifier = artifact["classifier"]
+            self.metrics = artifact.get("metrics")
+            self.training_info = artifact.get("training_info")
+
+    def _ensure_model(self):
+        if self.vectorizer is None or self.classifier is None:
+            raise RuntimeError("Model belum tersedia. Lakukan training melalui POST /api/train terlebih dahulu.")
+
+    def predict(self, text):
+        self._ensure_model()
+        processed = self.preprocess(text)
+        vector = self.vectorizer.transform([processed])
+        label = str(self.classifier.predict(vector)[0])
+        decision = float(self.classifier.decision_function(vector)[0])
+        return {
+            "text": text,
+            "processed_text": processed,
+            "prediction": label,
+            "is_spam": label == "spam",
+            "decision_score": round(decision, 5)
+        }
+
+    def predict_batch(self, texts):
+        self._ensure_model()
+        processed = [self.preprocess(t) for t in texts]
+        vectors = self.vectorizer.transform(processed)
+        labels = self.classifier.predict(vectors)
+        scores = self.classifier.decision_function(vectors)
+        return [
+            {
+                "text": text,
+                "processed_text": clean,
+                "prediction": str(label),
+                "is_spam": str(label) == "spam",
+                "decision_score": round(float(score), 5)
+            }
+            for text, clean, label, score in zip(texts, processed, labels, scores)
+        ]
+
+    def summarize(self, text, ratio=0.3, max_sentences=5):
+        if not 0 < ratio <= 1:
+            raise ValueError("ratio harus lebih dari 0 dan maksimal 1.")
+        if not 1 <= max_sentences <= 20:
+            raise ValueError("max_sentences harus antara 1 dan 20.")
+
+        # Pemisahan kalimat sederhana untuk ringkasan ekstraktif.
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s.strip()]
+        if len(sentences) <= 1:
+            return {"summary": text.strip(), "sentences": sentences, "total_sentences": len(sentences)}
+
+        cleaned = [self.preprocess(sentence) for sentence in sentences]
+        vectorizer = TfidfVectorizer()
+        matrix = vectorizer.fit_transform(cleaned)
+        # Skor kalimat adalah jumlah bobot TF-IDF; kalimat terpilih dikembalikan sesuai urutan asli.
+        scores = np.asarray(matrix.sum(axis=1)).ravel()
+        count = max(1, min(max_sentences, int(np.ceil(len(sentences) * ratio))))
+        selected = sorted(np.argsort(scores)[-count:].tolist())
+        summary_sentences = [sentences[i] for i in selected]
+        return {
+            "summary": " ".join(summary_sentences),
+            "sentences": summary_sentences,
+            "total_sentences": len(sentences),
+            "summary_sentences": len(summary_sentences)
+        }
+
+    def model_info(self):
+        return {
+            "trained": self.classifier is not None,
+            "training_info": self.training_info,
+            "metrics": self.metrics
+        }
