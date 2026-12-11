@@ -1,23 +1,23 @@
-# TextGuard Frontend
+# TextGuard — Fondasi Frontend
 
-Frontend HTML, CSS, dan JavaScript murni untuk backend Flask Text Mining.
+Frontend dasar TextGuard menggunakan HTML, CSS, dan Vanilla JavaScript (ES Modules).
+
+## Struktur
+- `index.html` — kerangka aplikasi.
+- `assets/css/style.css` — desain global dan responsif.
+- `assets/js/config.js` — konfigurasi alamat API.
+- `assets/js/services/api.js` — komunikasi HTTP ke Flask.
+- `assets/js/components/toast.js` — notifikasi.
+- `assets/js/pages/dashboard.js` — tampilan dashboard.
+- `assets/js/app.js` — navigasi dan inisialisasi aplikasi.
 
 ## Menjalankan
+1. Jalankan backend Flask pada `http://localhost:5000`.
+2. Buka folder ini di VS Code.
+3. Jalankan `index.html` menggunakan Live Server.
+4. Pastikan endpoint `GET /api/health` tersedia pada backend.
 
-1. Pastikan backend berjalan pada `http://localhost:5000`.
-2. Buka folder frontend.
-3. Jalankan `index.html` menggunakan Live Server di VS Code (disarankan), atau host folder ini dengan server statis.
-4. Jika alamat backend berbeda, ubah `API_BASE` pada `app.js`.
+Jika endpoint health backend berbeda, ubah `API_ENDPOINTS.health` di `assets/js/config.js`.
 
-## Fitur
-
-- Dashboard status backend dan metrik model.
-- Prediksi spam satu pesan.
-- Prediksi spam massal (satu pesan per baris).
-- Extractive text summarization.
-- Upload dataset CSV dan training model.
-- Tampilan confusion matrix.
-
-## Catatan
-
-Backend Flask harus mengaktifkan CORS. Backend yang dibuat pada project ini sudah menggunakan `flask-cors`. Pastikan backend dan frontend menggunakan alamat yang sesuai. Frontend ini tidak menyimpan dataset atau pesan di browser secara permanen.
+## Catatan integrasi
+Endpoint selain `/api/health` belum dihubungkan karena kontrak API backend perlu diverifikasi terlebih dahulu. Angka statistik dashboard sengaja menggunakan placeholder agar tidak menampilkan metrik palsu.

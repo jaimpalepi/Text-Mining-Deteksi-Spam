@@ -1,185 +1,69 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Dashboard Text Mining untuk deteksi spam dan ringkasan otomatis.">
-  <title>TextGuard — Text Mining Dashboard</title>
+  <meta name="theme-color" content="#f7f8fc">
+  <title>Deteksi Spam</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/style.css">
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="#">
-        <span class="brand-mark">T</span>
-        <span><strong>TextGuard</strong><small>TEXT MINING LAB</small></span>
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#dashboard" aria-label="Deteksi Spam">
+        <span class="brand-mark">D</span>
+        <span><strong>Deteksi Spam</strong><small>TEXT MINING</small></span>
       </a>
-      <div class="side-label">WORKSPACE</div>
+
       <nav class="nav-menu" aria-label="Navigasi utama">
-        <button class="nav-link active" data-view="overview"><span class="nav-icon">◫</span> Ringkasan</button>
-        <button class="nav-link" data-view="detect"><span class="nav-icon">⌕</span> Deteksi Spam</button>
-        <button class="nav-link" data-view="summarize"><span class="nav-icon">≡</span> Ringkasan Teks</button>
-        <button class="nav-link" data-view="training"><span class="nav-icon">↥</span> Training Model</button>
+        <a class="nav-link active" href="#dashboard" data-page="dashboard"><span class="nav-icon">▦</span>Dashboard</a>
+        <a class="nav-link" href="#dataset" data-page="dataset"><span class="nav-icon">▤</span>Dataset</a>
+        <a class="nav-link" href="#preprocessing" data-page="preprocessing"><span class="nav-icon">⌘</span>Preprocessing</a>
+        <a class="nav-link" href="#training" data-page="training"><span class="nav-icon">◈</span>Training Model</a>
+        <a class="nav-link" href="#detection" data-page="detection"><span class="nav-icon">⬡</span>Deteksi Spam</a>
+        <a class="nav-link" href="#summarization" data-page="summarization"><span class="nav-icon">▧</span>Ringkasan Teks</a>
       </nav>
+
+      <div class="nav-label nav-label-spaced">INSIGHTS</div>
+      <nav class="nav-menu" aria-label="Navigasi analitik">
+        <a class="nav-link" href="#evaluation" data-page="evaluation"><span class="nav-icon">⌁</span>Evaluasi Model</a>
+        <a class="nav-link" href="#history" data-page="history"><span class="nav-icon">◷</span>Riwayat Analisis</a>
+      </nav>
+
       <div class="sidebar-bottom">
-        <div class="status-card">
+        <div class="server-card">
           <span class="status-dot" id="serverDot"></span>
-          <div><strong id="serverStatus">Memeriksa server...</strong><small>Flask API · localhost:5000</small></div>
+          <div><strong id="serverLabel">Memeriksa server</strong><small id="serverAddress">localhost:5000</small></div>
         </div>
-        <div class="sidebar-foot">TEXTGUARD <span>•</span> PROJECT TEXT MINING</div>
       </div>
     </aside>
 
-    <main class="main-content">
+    <main class="main-area">
       <header class="topbar">
-        <div class="mobile-brand"><span class="brand-mark">T</span><strong>TextGuard</strong></div>
-        <div class="breadcrumb">Workspace <span>/</span> <strong id="breadcrumbCurrent">Ringkasan</strong></div>
-        <div class="topbar-right"><span class="top-pill"><i></i> Local environment</span></div>
+        <button class="icon-button mobile-menu" id="mobileMenu" aria-label="Buka navigasi">☰</button>
+        <div class="breadcrumb"><span>Workspace</span><b>/</b><strong id="breadcrumbCurrent">Dashboard</strong></div>
+        <div class="topbar-actions">
+          <span class="date-label" id="todayLabel"></span>
+          <button class="avatar" title="Profil">TG</button>
+        </div>
       </header>
 
-      <section class="page-view active" id="view-overview">
+      <section class="page-content">
         <div class="page-heading">
-          <div><div class="eyebrow">TEXT ANALYTICS PLATFORM</div><h1>Ringkasan Dashboard</h1><p>Pantau model klasifikasi dan akses alat analisis teks dari satu tempat.</p></div>
-          <button class="btn btn-outline" id="refreshInfo">↻ Perbarui data</button>
-        </div>
-        <div class="metric-grid">
-          <article class="metric-card"><div class="metric-top"><span>Status model</span><span class="metric-icon purple">◎</span></div><div class="metric-value" id="overviewModel">Belum ada</div><div class="metric-note" id="overviewModelNote">Latih model untuk memulai</div></article>
-          <article class="metric-card"><div class="metric-top"><span>Accuracy</span><span class="metric-icon blue">⌁</span></div><div class="metric-value" id="overviewAccuracy">—</div><div class="metric-note">Data pengujian</div></article>
-          <article class="metric-card"><div class="metric-top"><span>Precision</span><span class="metric-icon green">✓</span></div><div class="metric-value" id="overviewPrecision">—</div><div class="metric-note">Kelas positif: spam</div></article>
-          <article class="metric-card"><div class="metric-top"><span>F1-Score</span><span class="metric-icon orange">✳</span></div><div class="metric-value" id="overviewF1">—</div><div class="metric-note">Keseimbangan precision & recall</div></article>
+          <div><p class="eyebrow">TEXT MINING WORKSPACE</p>
+            <h1 id="pageTitle">Dashboard</h1>
+            <p id="pageSubtitle">Analisis Spam</p></div>
+          <button class="button button-secondary" id="refreshButton"><span>↻</span> Perbarui status</button>
         </div>
 
-        <div class="content-grid overview-grid">
-          <article class="panel">
-            <div class="panel-heading"><div><h2>Mulai analisis</h2><p>Pilih fitur yang ingin digunakan.</p></div><span class="panel-symbol">✦</span></div>
-            <div class="action-list">
-              <button class="action-row" data-go="detect"><span class="action-icon action-purple">⌕</span><span><strong>Deteksi pesan spam</strong><small>Klasifikasikan teks menjadi spam atau ham.</small></span><b>→</b></button>
-              <button class="action-row" data-go="summarize"><span class="action-icon action-blue">≡</span><span><strong>Ringkas teks otomatis</strong><small>Ambil kalimat penting dari teks panjang.</small></span><b>→</b></button>
-              <button class="action-row" data-go="training"><span class="action-icon action-green">↥</span><span><strong>Training model</strong><small>Latih model dari dataset berlabel CSV.</small></span><b>→</b></button>
-            </div>
-          </article>
-          <article class="panel">
-            <div class="panel-heading"><div><h2>Informasi model</h2><p>Konfigurasi training terakhir.</p></div></div>
-            <div class="info-list">
-              <div><span>Algoritma</span><strong id="infoAlgorithm">LinearSVC</strong></div>
-              <div><span>Ekstraksi fitur</span><strong id="infoVectorizer">TF-IDF</strong></div>
-              <div><span>Total data</span><strong id="infoTotal">—</strong></div>
-              <div><span>Data training</span><strong id="infoTrain">—</strong></div>
-              <div><span>Data testing</span><strong id="infoTest">—</strong></div>
-            </div>
-            <div class="empty-hint" id="modelEmpty">Informasi akan muncul setelah model berhasil dilatih.</div>
-          </article>
-        </div>
-        <div class="notice"><span>ⓘ</span><p><strong>Catatan penelitian:</strong> nilai evaluasi ditampilkan berdasarkan data testing dari proses training terakhir. Hasil sangat bergantung pada kualitas, jumlah, dan distribusi dataset.</p></div>
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+        <div id="pageView"></div>
       </section>
-
-      <section class="page-view" id="view-detect">
-        <div class="page-heading"><div><div class="eyebrow">CLASSIFICATION</div><h1>Deteksi Spam</h1><p>Analisis satu pesan atau banyak pesan menggunakan model SVM.</p></div><span class="heading-tag">TF-IDF + SVM</span></div>
-        <div class="content-grid detect-grid">
-          <article class="panel">
-            <div class="panel-heading"><div><h2>Input pesan</h2><p>Masukkan teks yang ingin diperiksa.</p></div></div>
-            <label class="field-label" for="singleText">ISI PESAN</label>
-            <textarea id="singleText" rows="7" placeholder="Contoh: Selamat! Anda mendapatkan hadiah gratis. Klik tautan berikut untuk klaim sekarang..."></textarea>
-            <div class="field-foot"><span id="singleCharCount">0 karakter</span><button class="text-button" id="clearSingle">Hapus teks</button></div>
-            <button class="btn btn-primary btn-full" id="predictButton">Analisis pesan <span>→</span></button>
-            <div class="helper-text">Pastikan model sudah dilatih sebelum melakukan prediksi.</div>
-          </article>
-          <article class="panel result-panel">
-            <div class="panel-heading"><div><h2>Hasil klasifikasi</h2><p>Hasil prediksi akan ditampilkan di sini.</p></div><span class="result-icon">◎</span></div>
-            <div class="result-placeholder" id="singlePlaceholder"><div class="placeholder-art">⌕</div><strong>Belum ada hasil analisis</strong><span>Masukkan pesan lalu klik tombol analisis.</span></div>
-            <div id="singleResult" class="result-content hidden">
-              <div class="result-label" id="singleResultLabel">SPAM</div>
-              <h3 id="singleResultTitle">Pesan terdeteksi sebagai spam</h3>
-              <p id="singleResultDescription"></p>
-              <div class="result-divider"></div>
-              <div class="result-detail"><span>Decision score</span><strong id="singleScore">—</strong></div>
-              <div class="result-detail"><span>Preprocessed text</span></div>
-              <div class="processed-text" id="singleProcessed">—</div>
-            </div>
-          </article>
-        </div>
-        <article class="panel batch-panel">
-          <div class="panel-heading"><div><h2>Analisis massal</h2><p>Masukkan beberapa pesan sekaligus. Pisahkan setiap pesan dengan baris baru.</p></div><span class="heading-tag">BATCH</span></div>
-          <textarea id="batchText" rows="4" placeholder="Pesan pertama...&#10;Pesan kedua...&#10;Pesan ketiga..."></textarea>
-          <div class="batch-actions"><span class="helper-text">Setiap baris dianggap sebagai satu pesan.</span><button class="btn btn-secondary" id="batchButton">Analisis semua pesan →</button></div>
-          <div id="batchResults" class="table-wrap hidden"></div>
-        </article>
-      </section>
-
-      <section class="page-view" id="view-summarize">
-        <div class="page-heading"><div><div class="eyebrow">TEXT SUMMARIZATION</div><h1>Ringkasan Teks</h1><p>Ekstrak kalimat penting dari dokumen atau teks panjang.</p></div><span class="heading-tag">EXTRACTIVE</span></div>
-        <div class="content-grid summarize-grid">
-          <article class="panel">
-            <div class="panel-heading"><div><h2>Dokumen sumber</h2><p>Tempelkan teks yang ingin diringkas.</p></div></div>
-            <label class="field-label" for="summaryInput">TEKS INPUT</label>
-            <textarea id="summaryInput" rows="12" placeholder="Masukkan beberapa kalimat atau paragraf di sini..."></textarea>
-            <div class="field-foot"><span id="summaryCharCount">0 karakter</span><button class="text-button" id="clearSummary">Hapus teks</button></div>
-            <div class="settings-row">
-              <div><label class="field-label" for="summaryRatio">RASIO RINGKASAN</label><select id="summaryRatio"><option value="0.2">20% — Sangat singkat</option><option value="0.3" selected>30% — Seimbang</option><option value="0.5">50% — Lebih lengkap</option></select></div>
-              <div><label class="field-label" for="maxSentences">MAKS. KALIMAT</label><select id="maxSentences"><option>3</option><option selected>5</option><option>8</option><option>10</option></select></div>
-            </div>
-            <button class="btn btn-primary btn-full" id="summarizeButton">Buat ringkasan <span>→</span></button>
-          </article>
-          <article class="panel summary-output">
-            <div class="panel-heading"><div><h2>Hasil ringkasan</h2><p>Kalimat terpilih dari dokumen sumber.</p></div><button class="text-button hidden" id="copySummary">Salin hasil</button></div>
-            <div id="summaryPlaceholder" class="result-placeholder"><div class="placeholder-art">≡</div><strong>Ringkasan belum tersedia</strong><span>Masukkan teks untuk mulai meringkas.</span></div>
-            <div id="summaryResult" class="hidden">
-              <div class="summary-stats"><div><strong id="originalSentences">0</strong><span>Kalimat awal</span></div><div><strong id="selectedSentences">0</strong><span>Kalimat ringkasan</span></div></div>
-              <div class="summary-text" id="summaryText"></div>
-            </div>
-          </article>
-        </div>
-        <div class="notice"><span>ⓘ</span><p>Metode versi awal menggunakan extractive summarization berbasis skor TF-IDF. Sistem memilih kalimat dari teks asli dan mempertahankan urutan kalimatnya.</p></div>
-      </section>
-
-      <section class="page-view" id="view-training">
-        <div class="page-heading"><div><div class="eyebrow">MODEL MANAGEMENT</div><h1>Training Model</h1><p>Unggah dataset berlabel untuk melatih model klasifikasi spam.</p></div><span class="heading-tag">MODEL TRAINING</span></div>
-        <div class="content-grid training-grid">
-          <article class="panel">
-            <div class="panel-heading"><div><h2>Dataset CSV</h2><p>Gunakan dataset dengan kolom teks dan label.</p></div></div>
-            <label class="upload-zone" for="datasetFile" id="uploadZone"><span class="upload-icon">↑</span><strong>Pilih file dataset</strong><small>Format CSV · Maksimal 20 MB</small><span class="btn btn-outline btn-small">Browse file</span><input type="file" id="datasetFile" accept=".csv,text/csv" hidden></label>
-            <div class="file-selected hidden" id="fileSelected"><span>▤</span><strong id="fileName">dataset.csv</strong><button class="text-button" id="removeFile">Hapus</button></div>
-            <div class="form-grid">
-              <div><label class="field-label" for="textColumn">NAMA KOLOM TEKS</label><input id="textColumn" type="text" value="text"></div>
-              <div><label class="field-label" for="labelColumn">NAMA KOLOM LABEL</label><input id="labelColumn" type="text" value="label"></div>
-              <div><label class="field-label" for="testSize">PROPORSI DATA TESTING</label><select id="testSize"><option value="0.2" selected>20%</option><option value="0.25">25%</option><option value="0.3">30%</option></select></div>
-              <div><label class="field-label" for="randomState">RANDOM STATE</label><input id="randomState" type="number" value="42"></div>
-            </div>
-            <button class="btn btn-primary btn-full" id="trainButton">Mulai training <span>→</span></button>
-            <div class="helper-text">Training baru akan menggantikan model yang tersimpan sebelumnya.</div>
-            <div id="trainingMessage" class="inline-message hidden"></div>
-          </article>
-          <article class="panel">
-            <div class="panel-heading"><div><h2>Persyaratan dataset</h2><p>Periksa format sebelum mengunggah.</p></div></div>
-            <div class="requirements">
-              <div><span class="check">✓</span><p><strong>File CSV</strong><small>Dataset harus memiliki ekstensi .csv.</small></p></div>
-              <div><span class="check">✓</span><p><strong>Kolom teks</strong><small>Contoh nama kolom: text, message, atau pesan.</small></p></div>
-              <div><span class="check">✓</span><p><strong>Kolom label</strong><small>Label kelas harus spam atau ham.</small></p></div>
-              <div><span class="check">✓</span><p><strong>Data berlabel</strong><small>Kedua kelas harus tersedia dan memiliki cukup sampel.</small></p></div>
-            </div>
-            <div class="dataset-example"><strong>Contoh struktur CSV</strong><pre>text,label
-"Selamat menang hadiah","spam"
-"Halo, apa kabar?","ham"</pre></div>
-          </article>
-        </div>
-        <article class="panel metrics-panel">
-          <div class="panel-heading"><div><h2>Evaluasi model terakhir</h2><p>Metrik dihitung pada data testing.</p></div><button class="text-button" id="refreshTrainingInfo">↻ Refresh</button></div>
-          <div class="evaluation-grid">
-            <div><span>Accuracy</span><strong id="trainAccuracy">—</strong></div>
-            <div><span>Precision</span><strong id="trainPrecision">—</strong></div>
-            <div><span>Recall</span><strong id="trainRecall">—</strong></div>
-            <div><span>F1-Score</span><strong id="trainF1">—</strong></div>
-          </div>
-          <div class="confusion-wrap hidden" id="confusionWrap"><h3>Confusion Matrix</h3><div id="confusionMatrix"></div></div>
-        </article>
-      </section>
-      <footer class="footer">TextGuard <span>•</span> Text Mining Project <span>•</span> TF-IDF & Support Vector Machine</footer>
     </main>
   </div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="app.js"></script>
+  <script type="module" src="assets/js/app.js"></script>
 </body>
 </html>
