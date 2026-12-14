@@ -5,10 +5,11 @@ import joblib
 import numpy as np
 import pandas as pd
 from collections import Counter
+from functools import lru_cache
 from nltk.corpus import stopwords
 from nltk.tokenize import RegexpTokenizer
 from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
-from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score,
     confusion_matrix, classification_report
@@ -38,6 +39,7 @@ class TextMiningService:
         self.classifier = None
         self.metrics = None
         self.training_info = None
+        self.use_stemming = True
         self._load_model()
 
     def preprocess(self, text):
@@ -48,8 +50,25 @@ class TextMiningService:
         tokens = TOKENIZER.tokenize(text)
         tokens = [t for t in tokens if t not in self.stop_words and len(t) > 1]
         # Sastrawi digunakan untuk stemming bahasa Indonesia.
-        tokens = [self.stemmer.stem(t) for t in tokens]
+        if self.use_stemming:
+            tokens = [self._stem_token(t) for t in tokens]
         return " ".join(tokens)
+
+    @lru_cache(maxsize=50000)
+    def _stem_token(self, token):
+        return self.stemmer.stem(token)
+
+    def _should_use_stemming(self, texts):
+        english_hits = 0
+        indonesian_hits = 0
+        for text in texts.head(1000):
+            for token in TOKENIZER.tokenize(str(text).lower()):
+                if token in ENGLISH_STOP_WORDS:
+                    english_hits += 1
+                if token in self.stop_words:
+                    indonesian_hits += 1
+        clearly_english = english_hits >= 100 and english_hits > indonesian_hits * 3
+        return not clearly_english
 
     @staticmethod
     def _normalize_label(value):
@@ -83,6 +102,7 @@ class TextMiningService:
         if data[label_column].value_counts().min() < 2:
             raise ValueError("Setiap kelas minimal harus memiliki 2 data.")
 
+        self.use_stemming = self._should_use_stemming(data[text_column])
         X = data[text_column].map(self.preprocess)
         y = data[label_column]
         if X.str.strip().eq("").any():
@@ -129,13 +149,15 @@ class TextMiningService:
             "text_column": text_column,
             "label_column": label_column,
             "algorithm": "LinearSVC",
-            "vectorizer": "TF-IDF (unigram + bigram)"
+            "vectorizer": "TF-IDF (unigram + bigram)",
+            "stemming": "Sastrawi" if self.use_stemming else "skipped for English-dominant data"
         }
         joblib.dump({
             "vectorizer": self.vectorizer,
             "classifier": self.classifier,
             "metrics": self.metrics,
-            "training_info": self.training_info
+            "training_info": self.training_info,
+            "use_stemming": self.use_stemming
         }, self.model_path)
         return {"message": "Training berhasil.", "metrics": self.metrics,
                 "training_info": self.training_info}
@@ -147,6 +169,7 @@ class TextMiningService:
             self.classifier = artifact["classifier"]
             self.metrics = artifact.get("metrics")
             self.training_info = artifact.get("training_info")
+            self.use_stemming = artifact.get("use_stemming", True)
 
     def _ensure_model(self):
         if self.vectorizer is None or self.classifier is None:

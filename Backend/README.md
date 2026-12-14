@@ -26,3 +26,4 @@ Ukuran maksimum upload CSV adalah 64 MiB; dataset bawaan proyek berukuran sekita
 - `GET /api/model/info` — status model dan metrik training.
 
 Model disimpan di `models/spam_model.joblib`. File model tidak disertakan di repository; lakukan training untuk membuatnya.
+Training memeriksa 1.000 teks pertama untuk membedakan korpus dominan bahasa Inggris. Sastrawi dilewati untuk korpus Inggris agar training lebih cepat; mode preprocessing yang sama disimpan bersama model dan digunakan saat prediksi.
