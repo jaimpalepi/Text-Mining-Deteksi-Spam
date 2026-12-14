@@ -39,10 +39,11 @@ class TextMiningService:
         self.classifier = None
         self.metrics = None
         self.training_info = None
+        self.evaluation_samples = None
         self.use_stemming = True
         self._load_model()
 
-    def preprocess(self, text):
+    def preprocess(self, text, use_stemming=None):
         text = str(text).lower()
         text = re.sub(r"https?://\S+|www\.\S+", " URL ", text)
         text = re.sub(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b", " EMAIL ", text)
@@ -50,7 +51,8 @@ class TextMiningService:
         tokens = TOKENIZER.tokenize(text)
         tokens = [t for t in tokens if t not in self.stop_words and len(t) > 1]
         # Sastrawi digunakan untuk stemming bahasa Indonesia.
-        if self.use_stemming:
+        should_stem = self.use_stemming if use_stemming is None else use_stemming
+        if should_stem:
             tokens = [self._stem_token(t) for t in tokens]
         return " ".join(tokens)
 
@@ -81,7 +83,7 @@ class TextMiningService:
         return mapping.get(label, label)
 
     def train(self, df, text_column="text", label_column="label",
-              test_size=0.2, random_state=42):
+              test_size=0.2, random_state=42, dataset_id=None):
         if text_column not in df.columns or label_column not in df.columns:
             raise ValueError(
                 f"Kolom tidak ditemukan. Kolom CSV tersedia: {', '.join(map(str, df.columns))}"
@@ -123,6 +125,9 @@ class TextMiningService:
         self.classifier = LinearSVC(class_weight="balanced", random_state=random_state)
         self.classifier.fit(X_train_vec, y_train)
         predictions = self.classifier.predict(X_test_vec)
+        self.evaluation_samples = self._build_evaluation_samples(
+            data[text_column], X_test, y_test, predictions, X_test_vec
+        )
 
         labels = ["ham", "spam"]
         cm = confusion_matrix(y_test, predictions, labels=labels)
@@ -143,6 +148,9 @@ class TextMiningService:
             "total_data": int(len(data)),
             "train_data": int(len(X_train)),
             "test_data": int(len(X_test)),
+            "train_percentage": round(len(X_train) / len(data), 4),
+            "test_percentage": round(len(X_test) / len(data), 4),
+            "dataset_id": dataset_id,
             "class_distribution": {
                 str(k): int(v) for k, v in y.value_counts().items()
             },
@@ -157,10 +165,55 @@ class TextMiningService:
             "classifier": self.classifier,
             "metrics": self.metrics,
             "training_info": self.training_info,
+            "evaluation_samples": self.evaluation_samples,
             "use_stemming": self.use_stemming
         }, self.model_path)
         return {"message": "Training berhasil.", "metrics": self.metrics,
-                "training_info": self.training_info}
+                "training_info": self.training_info,
+                "evaluation_samples": self.evaluation_samples}
+
+    def _build_evaluation_samples(self, original_texts, X_test, y_test, predictions, vectors, limit=50):
+        examples = {"spam": [], "ham": []}
+        feature_names = self.vectorizer.get_feature_names_out()
+        coefficients = self.classifier.coef_[0]
+        positive_label = str(self.classifier.classes_[1])
+
+        for row_number, (index, actual, prediction) in enumerate(
+            zip(X_test.index, y_test, predictions)
+        ):
+            prediction = str(prediction)
+            category = "spam" if prediction == "spam" else "ham"
+            if len(examples[category]) >= limit:
+                continue
+
+            vector = vectors.getrow(row_number)
+            contributions = vector.data * coefficients[vector.indices]
+            direction = 1 if prediction == positive_label else -1
+            supportive = [
+                (int(feature_index), float(contribution * direction))
+                for feature_index, contribution in zip(vector.indices, contributions)
+                if contribution * direction > 0
+            ]
+            supportive.sort(key=lambda item: item[1], reverse=True)
+            terms = [str(feature_names[index]) for index, _ in supportive[:3]]
+            if terms:
+                reason = "Kata/frasa " + ", ".join(f'"{term}"' for term in terms)
+                reason += " menjadi sinyal " + ("spam." if category == "spam" else "tidak spam.")
+            else:
+                reason = "Tidak ada kata/frasa kuat yang cocok; pola keseluruhan teks mendukung kategori ini menurut model."
+
+            text = str(original_texts.loc[index])
+            examples[category].append({
+                "text": text[:500],
+                "text_truncated": len(text) > 500,
+                "actual_label": str(actual),
+                "predicted_label": prediction,
+                "correct": str(actual) == prediction,
+                "reason_terms": terms,
+                "reason": reason
+            })
+
+        return examples
 
     def _load_model(self):
         if os.path.exists(self.model_path):
@@ -169,7 +222,18 @@ class TextMiningService:
             self.classifier = artifact["classifier"]
             self.metrics = artifact.get("metrics")
             self.training_info = artifact.get("training_info")
+            self.evaluation_samples = artifact.get("evaluation_samples")
             self.use_stemming = artifact.get("use_stemming", True)
+
+    def reset(self):
+        if os.path.exists(self.model_path):
+            os.remove(self.model_path)
+        self.vectorizer = None
+        self.classifier = None
+        self.metrics = None
+        self.training_info = None
+        self.evaluation_samples = None
+        self.use_stemming = True
 
     def _ensure_model(self):
         if self.vectorizer is None or self.classifier is None:
@@ -242,5 +306,6 @@ class TextMiningService:
         return {
             "trained": self.classifier is not None,
             "training_info": self.training_info,
-            "metrics": self.metrics
+            "metrics": self.metrics,
+            "evaluation_samples": self.evaluation_samples
         }

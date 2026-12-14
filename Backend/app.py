@@ -1,4 +1,6 @@
 import os
+import re
+import uuid
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import pandas as pd
@@ -18,6 +20,77 @@ CORS(app)  # Untuk development; batasi origin frontend saat deployment.
 service = TextMiningService(model_dir=MODEL_DIR)
 
 
+def _dataset_path(dataset_id):
+    if not re.fullmatch(r"[a-f0-9]{32}", dataset_id or ""):
+        return None
+    return os.path.join(UPLOAD_DIR, f"{dataset_id}.csv")
+
+
+def _dataset_preview(path, filename, dataset_id, text_column=None, label_column=None):
+    df = pd.read_csv(path, nrows=100000)
+    columns = [str(column) for column in df.columns]
+    processed_sample = []
+    distribution = {}
+    if text_column or label_column:
+        if not text_column or not label_column:
+            raise ValueError("Pilih kolom teks dan kolom label.")
+        if text_column not in df.columns:
+            raise ValueError(
+                f"Kolom teks '{text_column}' tidak ditemukan. Kolom tersedia: {', '.join(columns)}"
+            )
+        if label_column not in df.columns:
+            raise ValueError(
+                f"Kolom label '{label_column}' tidak ditemukan. Kolom tersedia: {', '.join(columns)}"
+            )
+
+        distribution = {
+            str(key): int(value)
+            for key, value in df[label_column].fillna("(kosong)").value_counts().items()
+        }
+        sample_df = df.head(8).fillna("")
+        use_stemming = service._should_use_stemming(df[text_column].dropna().astype(str))
+        for _, row in sample_df.iterrows():
+            original = str(row[text_column])
+            sample_text = original[:500]
+            processed_sample.append({
+                "original_text": sample_text,
+                "text_truncated": len(original) > 500,
+                "processed_text": service.preprocess(sample_text, use_stemming=use_stemming),
+                "label": str(row[label_column])
+            })
+
+    preview_columns = list(df.columns[:12])
+    for selected_column in (text_column, label_column):
+        if selected_column and selected_column in df.columns and selected_column not in preview_columns:
+            preview_columns.append(selected_column)
+
+    def preview_value(value):
+        text = str(value)
+        return text if len(text) <= 240 else text[:240] + "..."
+
+    raw_sample = [
+        {
+            str(column): preview_value(row[column])
+            for column in preview_columns
+        }
+        for _, row in df.head(5).fillna("").iterrows()
+    ]
+
+    return {
+        "dataset_id": dataset_id,
+        "filename": filename,
+        "row_count": int(len(df)),
+        "columns": columns,
+        "preview_columns": [str(column) for column in preview_columns],
+        "preview_columns_truncated": len(preview_columns) < len(columns),
+        "raw_sample": raw_sample,
+        "processed_sample": processed_sample,
+        "text_column": text_column,
+        "label_column": label_column,
+        "label_distribution": distribution
+    }
+
+
 @app.get("/api/health")
 def health():
     return jsonify({"status": "ok", "message": "Text Mining API aktif"})
@@ -34,49 +107,74 @@ def preprocess():
 
 @app.post("/api/dataset/preview")
 def dataset_preview():
-    """Membaca metadata dan contoh baris CSV tanpa melatih model."""
-    if "file" not in request.files:
-        return jsonify({"error": "Pilih file CSV terlebih dahulu."}), 400
-    file = request.files["file"]
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        return jsonify({"error": "File harus berformat CSV."}), 400
+    """Upload CSV for inspection, or validate selected columns for preprocessing."""
+    uploaded_here = False
+    dataset_id = request.form.get("dataset_id")
+    if dataset_id:
+        path = _dataset_path(dataset_id)
+        if not path or not os.path.isfile(path):
+            return jsonify({"error": "Dataset tidak ditemukan. Unggah kembali dari halaman Dataset."}), 404
+        filename = secure_filename(request.form.get("filename", "")) or "dataset.csv"
+    else:
+        if "file" not in request.files:
+            return jsonify({"error": "Pilih file CSV terlebih dahulu."}), 400
+        file = request.files["file"]
+        if not file.filename or not file.filename.lower().endswith(".csv"):
+            return jsonify({"error": "File harus berformat CSV."}), 400
+        dataset_id = uuid.uuid4().hex
+        path = os.path.join(UPLOAD_DIR, f"{dataset_id}.csv")
+        filename = secure_filename(file.filename)
+        uploaded_here = True
+
+    text_column = request.form.get("text_column") or None
+    label_column = request.form.get("label_column") or None
     try:
-        df = pd.read_csv(file, nrows=100000)
-        columns = [str(c) for c in df.columns]
-        text_column = request.form.get("text_column", "")
-        label_column = request.form.get("label_column", "")
-        distribution = {}
-        if label_column in df.columns:
-            distribution = {str(k): int(v) for k, v in df[label_column].fillna("(kosong)").value_counts().items()}
-        sample = df.head(8).fillna("").astype(str).to_dict(orient="records")
-        return jsonify({
-            "filename": secure_filename(file.filename),
-            "row_count": int(len(df)),
-            "columns": columns,
-            "sample": sample,
-            "text_column": text_column,
-            "label_column": label_column,
-            "label_distribution": distribution
-        })
+        if uploaded_here:
+            file.save(path)
+        return jsonify(_dataset_preview(path, filename, dataset_id, text_column, label_column))
     except Exception as exc:
+        if uploaded_here and os.path.exists(path):
+            os.remove(path)
         return jsonify({"error": f"CSV tidak dapat dibaca: {exc}"}), 400
+
+
+@app.post("/api/dataset/reset")
+def dataset_reset():
+    data = request.get_json(silent=True) or {}
+    dataset_id = data.get("dataset_id")
+    path = _dataset_path(dataset_id)
+    if not path:
+        return jsonify({"error": "ID dataset tidak valid."}), 400
+    try:
+        service.reset()
+        if os.path.exists(path):
+            os.remove(path)
+        return jsonify({"message": "Dataset aktif dan model berhasil direset."})
+    except OSError as exc:
+        app.logger.exception("Reset dataset gagal")
+        return jsonify({"error": f"Reset dataset gagal: {exc}"}), 500
 
 
 @app.post("/api/train")
 def train():
-    """Upload CSV dengan kolom teks dan label; nama kolom dapat dikonfigurasi."""
-    if "file" not in request.files:
-        return jsonify({"error": "Upload file CSV dengan field bernama 'file'."}), 400
-
-    file = request.files["file"]
-    if not file.filename or not file.filename.lower().endswith(".csv"):
-        return jsonify({"error": "File harus berformat CSV."}), 400
+    """Latih model dari dataset yang sudah diunggah atau dari CSV langsung."""
+    dataset_id = request.form.get("dataset_id")
+    if dataset_id:
+        path = _dataset_path(dataset_id)
+        if not path or not os.path.isfile(path):
+            return jsonify({"error": "Dataset tidak ditemukan. Unggah kembali dari halaman Dataset."}), 404
+    else:
+        if "file" not in request.files:
+            return jsonify({"error": "Upload CSV atau pilih dataset yang sudah diunggah."}), 400
+        file = request.files["file"]
+        if not file.filename or not file.filename.lower().endswith(".csv"):
+            return jsonify({"error": "File harus berformat CSV."}), 400
+        dataset_id = uuid.uuid4().hex
+        path = os.path.join(UPLOAD_DIR, f"{dataset_id}.csv")
+        file.save(path)
 
     text_column = request.form.get("text_column", "text")
     label_column = request.form.get("label_column", "label")
-    filename = secure_filename(file.filename)
-    path = os.path.join(UPLOAD_DIR, filename)
-    file.save(path)
 
     try:
         df = pd.read_csv(path)
@@ -86,6 +184,7 @@ def train():
             label_column=label_column,
             test_size=float(request.form.get("test_size", 0.2)),
             random_state=int(request.form.get("random_state", 42)),
+            dataset_id=dataset_id,
         )
         return jsonify(result)
     except ValueError as exc:

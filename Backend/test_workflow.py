@@ -1,0 +1,150 @@
+import io
+import os
+import tempfile
+import unittest
+
+import app as backend
+from text_mining import TextMiningService
+
+
+class DatasetTrainingWorkflowTest(unittest.TestCase):
+    def setUp(self):
+        self.model_dir = tempfile.TemporaryDirectory()
+        self.original_service = backend.service
+        backend.service = TextMiningService(model_dir=self.model_dir.name)
+        backend.app.config["TESTING"] = True
+        self.client = backend.app.test_client()
+        self.dataset_id = None
+
+    def tearDown(self):
+        backend.service = self.original_service
+        if self.dataset_id:
+            path = os.path.join(backend.UPLOAD_DIR, self.dataset_id + ".csv")
+            if os.path.exists(path):
+                os.remove(path)
+        self.model_dir.cleanup()
+
+    def test_upload_training_and_evaluation_examples(self):
+        rows = ["Message,Spam/Ham"]
+        rows.extend(
+            f'"You are a winner claim your free prize offer number {index}","spam"'
+            for index in range(20)
+        )
+        rows.extend(
+            f'"The team meeting is scheduled for project discussion number {index}","ham"'
+            for index in range(20)
+        )
+        csv_file = io.BytesIO("\n".join(rows).encode("utf-8"))
+
+        preview_response = self.client.post(
+            "/api/dataset/preview",
+            data={
+                "file": (csv_file, "workflow.csv"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(preview_response.status_code, 200)
+        preview = preview_response.get_json()
+        self.dataset_id = preview["dataset_id"]
+        self.assertIn("Message", preview["columns"])
+        self.assertTrue(preview["raw_sample"])
+        self.assertEqual(preview["processed_sample"], [])
+
+        invalid_columns = self.client.post(
+            "/api/dataset/preview",
+            data={
+                "dataset_id": self.dataset_id,
+                "filename": "workflow.csv",
+                "text_column": "Missing",
+                "label_column": "Spam/Ham",
+            },
+        )
+        self.assertEqual(invalid_columns.status_code, 400)
+        self.assertTrue(os.path.exists(
+            os.path.join(backend.UPLOAD_DIR, self.dataset_id + ".csv")
+        ))
+
+        selected_columns = self.client.post(
+            "/api/dataset/preview",
+            data={
+                "dataset_id": self.dataset_id,
+                "filename": "workflow.csv",
+                "text_column": "Message",
+                "label_column": "Spam/Ham",
+            },
+        )
+        self.assertEqual(selected_columns.status_code, 200)
+        self.assertEqual(len(selected_columns.get_json()["processed_sample"]), 8)
+
+        training_response = self.client.post(
+            "/api/train",
+            data={
+                "dataset_id": self.dataset_id,
+                "text_column": "Message",
+                "label_column": "Spam/Ham",
+                "test_size": "0.2",
+                "random_state": "42",
+            },
+        )
+        self.assertEqual(training_response.status_code, 200)
+        training = training_response.get_json()
+        self.assertEqual(training["training_info"]["train_percentage"], 0.8)
+        self.assertEqual(training["training_info"]["test_percentage"], 0.2)
+
+        examples = training["evaluation_samples"]
+        self.assertLessEqual(len(examples["spam"]), 50)
+        self.assertLessEqual(len(examples["ham"]), 50)
+        self.assertTrue(all(item["reason"] for group in examples.values() for item in group))
+        self.assertTrue(any(item["reason_terms"] for group in examples.values() for item in group))
+
+        model_info = self.client.get("/api/model/info").get_json()
+        self.assertEqual(model_info["evaluation_samples"], examples)
+
+        reset_response = self.client.post(
+            "/api/dataset/reset",
+            json={"dataset_id": self.dataset_id},
+        )
+        self.assertEqual(reset_response.status_code, 200)
+        self.assertFalse(self.client.get("/api/model/info").get_json()["trained"])
+        self.assertFalse(os.path.exists(backend.service.model_path))
+        self.assertFalse(os.path.exists(
+            os.path.join(backend.UPLOAD_DIR, self.dataset_id + ".csv")
+        ))
+
+    def test_wide_dataset_preview_is_bounded_and_keeps_selected_columns(self):
+        columns = [f"feature_{index}" for index in range(20)] + ["Message", "Class"]
+        rows = [",".join(columns)]
+        rows.append(",".join([str(index) for index in range(20)] + ["spam offer", "spam"]))
+        rows.append(",".join([str(index) for index in range(20)] + ["team meeting", "ham"]))
+        csv_file = io.BytesIO("\n".join(rows).encode("utf-8"))
+
+        upload_response = self.client.post(
+            "/api/dataset/preview",
+            data={"file": (csv_file, "wide.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload_response.status_code, 200)
+        upload = upload_response.get_json()
+        self.dataset_id = upload["dataset_id"]
+        self.assertEqual(len(upload["columns"]), 22)
+        self.assertTrue(upload["preview_columns_truncated"])
+        self.assertEqual(len(upload["raw_sample"][0]), 12)
+
+        selected_response = self.client.post(
+            "/api/dataset/preview",
+            data={
+                "dataset_id": self.dataset_id,
+                "filename": "wide.csv",
+                "text_column": "Message",
+                "label_column": "Class",
+            },
+        )
+        self.assertEqual(selected_response.status_code, 200)
+        selected = selected_response.get_json()
+        self.assertIn("Message", selected["preview_columns"])
+        self.assertIn("Class", selected["preview_columns"])
+        self.assertEqual(len(selected["raw_sample"][0]), 14)
+
+
+if __name__ == "__main__":
+    unittest.main()
