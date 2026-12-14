@@ -12,7 +12,7 @@ os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024  # 20 MB
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64 MiB
 CORS(app)  # Untuk development; batasi origin frontend saat deployment.
 
 service = TextMiningService(model_dir=MODEL_DIR)
@@ -30,6 +30,36 @@ def preprocess():
     if not isinstance(text, str) or not text.strip():
         return jsonify({"error": "Field 'text' wajib diisi."}), 400
     return jsonify({"original": text, "processed": service.preprocess(text)})
+
+
+@app.post("/api/dataset/preview")
+def dataset_preview():
+    """Membaca metadata dan contoh baris CSV tanpa melatih model."""
+    if "file" not in request.files:
+        return jsonify({"error": "Pilih file CSV terlebih dahulu."}), 400
+    file = request.files["file"]
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        return jsonify({"error": "File harus berformat CSV."}), 400
+    try:
+        df = pd.read_csv(file, nrows=100000)
+        columns = [str(c) for c in df.columns]
+        text_column = request.form.get("text_column", "")
+        label_column = request.form.get("label_column", "")
+        distribution = {}
+        if label_column in df.columns:
+            distribution = {str(k): int(v) for k, v in df[label_column].fillna("(kosong)").value_counts().items()}
+        sample = df.head(8).fillna("").astype(str).to_dict(orient="records")
+        return jsonify({
+            "filename": secure_filename(file.filename),
+            "row_count": int(len(df)),
+            "columns": columns,
+            "sample": sample,
+            "text_column": text_column,
+            "label_column": label_column,
+            "label_distribution": distribution
+        })
+    except Exception as exc:
+        return jsonify({"error": f"CSV tidak dapat dibaca: {exc}"}), 400
 
 
 @app.post("/api/train")

@@ -31,7 +31,7 @@ class TextMiningService:
             self.stop_words = set()
         # Tambahan kata umum Indonesia; dapat disesuaikan dengan karakteristik dataset.
         self.stop_words.update({
-            "yg", "dgn", "dlm", " utk", "tdk", "gak", "nggak", "aja",
+            "yg", "dgn", "dlm", "utk", "tdk", "gak", "nggak", "aja",
             "nih", "sih", "nya", "kok", "deh", "dong"
         })
         self.vectorizer = None
@@ -195,6 +195,12 @@ class TextMiningService:
             return {"summary": text.strip(), "sentences": sentences, "total_sentences": len(sentences)}
 
         cleaned = [self.preprocess(sentence) for sentence in sentences]
+        # Hindari error jika semua kalimat kosong setelah preprocessing.
+        if not any(item.strip() for item in cleaned):
+            count = max(1, min(max_sentences, int(np.ceil(len(sentences) * ratio))))
+            selected = sentences[:count]
+            return {"summary": " ".join(selected), "sentences": selected,
+                    "total_sentences": len(sentences), "summary_sentences": len(selected)}
         vectorizer = TfidfVectorizer()
         matrix = vectorizer.fit_transform(cleaned)
         # Skor kalimat adalah jumlah bobot TF-IDF; kalimat terpilih dikembalikan sesuai urutan asli.
