@@ -8,6 +8,7 @@ import pandas as pd
 from collections import Counter
 from functools import lru_cache
 from gensim.models import FastText, Word2Vec
+from gensim.models.callbacks import CallbackAny2Vec
 from nltk.corpus import stopwords
 from nltk.tokenize import RegexpTokenizer
 from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
@@ -26,6 +27,22 @@ FEATURE_METHOD_NAMES = {
     "word2vec": "Word2Vec (rata-rata vektor)",
     "fasttext": "FastText (rata-rata vektor subword)"
 }
+
+
+class EmbeddingEpochProgress(CallbackAny2Vec):
+    def __init__(self, progress_callback, method_name, total_epochs=20):
+        self.progress_callback = progress_callback
+        self.method_name = method_name
+        self.total_epochs = total_epochs
+        self.epoch = 0
+
+    def on_epoch_end(self, model):
+        self.epoch += 1
+        progress = 45 + round(self.epoch / self.total_epochs * 27)
+        self.progress_callback(
+            progress,
+            f"Melatih {self.method_name}: epoch {self.epoch}/{self.total_epochs}"
+        )
 
 
 class TextMiningService:
@@ -98,13 +115,13 @@ class TextMiningService:
 
     def train(self, df, text_column="text", label_column="label",
               test_size=0.2, random_state=42, dataset_id=None,
-              feature_method="tfidf"):
+              feature_method="tfidf", progress_callback=None):
         self._prepare_comparison_dataset(dataset_id)
         if feature_method == "all":
             return self.train_comparison(
                 df, text_column=text_column, label_column=label_column,
                 test_size=test_size, random_state=random_state,
-                dataset_id=dataset_id
+                dataset_id=dataset_id, progress_callback=progress_callback
             )
         if feature_method not in FEATURE_METHODS:
             raise ValueError(
@@ -113,14 +130,16 @@ class TextMiningService:
         result = self._train_single(
             df, text_column=text_column, label_column=label_column,
             test_size=test_size, random_state=random_state,
-            dataset_id=dataset_id, feature_method=feature_method
+            dataset_id=dataset_id, feature_method=feature_method,
+            progress_callback=progress_callback
         )
         self._record_comparison(feature_method, result)
         return result
 
     def _train_single(self, df, text_column="text", label_column="label",
                       test_size=0.2, random_state=42, dataset_id=None,
-                      feature_method="tfidf"):
+                      feature_method="tfidf", progress_callback=None):
+        self._report_progress(progress_callback, 2, "Memeriksa kolom dataset...")
         if text_column not in df.columns or label_column not in df.columns:
             raise ValueError(
                 f"Kolom tidak ditemukan. Kolom CSV tersedia: {', '.join(map(str, df.columns))}"
@@ -133,6 +152,7 @@ class TextMiningService:
         data[label_column] = data[label_column].map(self._normalize_label)
         data = data[data[text_column] != ""]
         data = data[data[label_column].isin(["spam", "ham"])]
+        self._report_progress(progress_callback, 10, "Memvalidasi data dan label...")
 
         if len(data) < 10:
             raise ValueError("Dataset terlalu kecil. Sediakan minimal 10 baris berlabel spam/ham.")
@@ -141,8 +161,19 @@ class TextMiningService:
         if data[label_column].value_counts().min() < 2:
             raise ValueError("Setiap kelas minimal harus memiliki 2 data.")
 
+        self._report_progress(progress_callback, 12, "Mendeteksi bahasa dan menyiapkan preprocessing...")
         self.use_stemming = self._should_use_stemming(data[text_column])
-        X = data[text_column].map(self.preprocess)
+        processed_texts = []
+        progress_step = max(1, len(data) // 20)
+        for index, text in enumerate(data[text_column], start=1):
+            processed_texts.append(self.preprocess(text))
+            if index % progress_step == 0 or index == len(data):
+                percentage = 15 + round(index / len(data) * 20)
+                self._report_progress(
+                    progress_callback, percentage,
+                    f"Preprocessing teks ({index:,}/{len(data):,})..."
+                )
+        X = pd.Series(processed_texts, index=data.index)
         y = data[label_column]
         if X.str.strip().eq("").any():
             keep = X.str.strip().ne("")
@@ -154,14 +185,18 @@ class TextMiningService:
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=test_size, random_state=random_state, stratify=y
         )
+        self._report_progress(progress_callback, 40, "Membagi data training dan pengujian...")
         self.feature_method = feature_method
         X_train_vec, X_test_vec = self._fit_feature_extractor(
-            feature_method, X_train, X_test, random_state
+            feature_method, X_train, X_test, random_state,
+            progress_callback=progress_callback
         )
 
+        self._report_progress(progress_callback, 87, "Melatih classifier LinearSVC...")
         self.classifier = LinearSVC(class_weight="balanced", random_state=random_state)
         self.classifier.fit(X_train_vec, y_train)
         predictions = self.classifier.predict(X_test_vec)
+        self._report_progress(progress_callback, 94, "Menghitung hasil evaluasi...")
         self.evaluation_samples = self._build_evaluation_samples(
             data[text_column], X_test, y_test, predictions, X_test_vec,
             random_state=random_state
@@ -211,59 +246,78 @@ class TextMiningService:
             "feature_method": feature_method,
             "embedding_model_name": self.embedding_model_name
         }
+        self._report_progress(progress_callback, 98, "Menyimpan model dan hasil evaluasi...")
         temporary_path = self.model_path + ".tmp"
         joblib.dump(artifact, temporary_path, compress=3)
         os.replace(temporary_path, self.model_path)
+        self._report_progress(progress_callback, 100, "Training selesai.")
         return {"message": "Training berhasil.", "metrics": self.metrics,
                 "training_info": self.training_info,
                 "evaluation_samples": self.evaluation_samples}
 
     def _fit_feature_extractor(self, feature_method, X_train, X_test,
-                               random_state):
+                               random_state, progress_callback=None):
         self.embedding_model = None
         self.embedding_model_name = None
         self.vectorizer = None
 
         if feature_method == "tfidf":
+            self._report_progress(progress_callback, 45, "Membentuk fitur TF-IDF...")
             self.vectorizer = TfidfVectorizer(
                 ngram_range=(1, 2), max_features=10000, sublinear_tf=True
             )
-            return (
-                self.vectorizer.fit_transform(X_train),
-                self.vectorizer.transform(X_test)
-            )
+            X_train_vec = self.vectorizer.fit_transform(X_train)
+            X_test_vec = self.vectorizer.transform(X_test)
+            self._report_progress(progress_callback, 85, "Fitur TF-IDF selesai dibentuk.")
+            return X_train_vec, X_test_vec
 
         sentences = [text.split() for text in X_train]
+        epoch_progress = None
         if feature_method == "word2vec":
+            self._report_progress(progress_callback, 43, "Menyiapkan model Word2Vec...")
+            if progress_callback:
+                epoch_progress = EmbeddingEpochProgress(progress_callback, "Word2Vec")
             self.embedding_model = Word2Vec(
                 sentences=sentences, vector_size=100, window=5,
                 min_count=1,
                 workers=max(1, min(4, os.cpu_count() or 1)),
                 sg=0, seed=random_state,
-                epochs=20
+                epochs=20,
+                callbacks=[epoch_progress] if epoch_progress else []
             )
             self.embedding_model_name = "word2vec-dataset"
         elif feature_method == "fasttext":
+            self._report_progress(progress_callback, 43, "Menyiapkan model FastText...")
+            if progress_callback:
+                epoch_progress = EmbeddingEpochProgress(progress_callback, "FastText")
             self.embedding_model = FastText(
                 sentences=sentences, vector_size=100, window=5,
                 min_count=1,
                 workers=max(1, min(4, os.cpu_count() or 1)),
                 sg=1, seed=random_state,
-                epochs=20
+                epochs=20,
+                callbacks=[epoch_progress] if epoch_progress else []
             )
             self.embedding_model_name = "fasttext-dataset"
         else:
             raise ValueError("Metode fitur tidak dikenal.")
 
-        return (
-            self._document_vectors(X_train, self.embedding_model),
-            self._document_vectors(X_test, self.embedding_model)
+        self.embedding_model.callbacks = []
+        self._report_progress(progress_callback, 74, "Menyusun vektor pesan dari embedding...")
+        X_train_vec = self._document_vectors(
+            X_train, self.embedding_model, progress_callback, 74, 82
         )
+        X_test_vec = self._document_vectors(
+            X_test, self.embedding_model, progress_callback, 82, 85
+        )
+        return X_train_vec, X_test_vec
 
     @staticmethod
-    def _document_vectors(texts, model):
+    def _document_vectors(texts, model, progress_callback=None,
+                          progress_start=0, progress_end=100):
         vectors = []
-        for text in texts:
+        progress_step = max(1, len(texts) // 20)
+        for index, text in enumerate(texts, start=1):
             token_vectors = [
                 model.wv[token] for token in str(text).split()
                 if token in model.wv
@@ -272,19 +326,44 @@ class TextMiningService:
                 vectors.append(np.mean(token_vectors, axis=0))
             else:
                 vectors.append(np.zeros(model.vector_size, dtype=np.float32))
+            if index % progress_step == 0 or index == len(texts):
+                progress = progress_start + round(
+                    index / len(texts) * (progress_end - progress_start)
+                )
+                TextMiningService._report_progress(
+                    progress_callback, progress,
+                    f"Menyusun vektor pesan ({index:,}/{len(texts):,})..."
+                )
         return np.asarray(vectors, dtype=np.float32)
 
+    @staticmethod
+    def _report_progress(progress_callback, percentage, stage):
+        if progress_callback:
+            progress_callback(max(0, min(100, int(percentage))), stage)
+
     def train_comparison(self, df, text_column="text", label_column="label",
-                         test_size=0.2, random_state=42, dataset_id=None):
+                         test_size=0.2, random_state=42, dataset_id=None,
+                         progress_callback=None):
         self._prepare_comparison_dataset(dataset_id)
         results = {}
         errors = {}
-        for feature_method in FEATURE_METHODS:
+        for method_index, feature_method in enumerate(FEATURE_METHODS):
+            method_callback = None
+            if progress_callback:
+                def method_callback(percentage, stage, index=method_index,
+                                   method=feature_method):
+                    overall = round((index + percentage / 100) /
+                                    len(FEATURE_METHODS) * 100)
+                    progress_callback(
+                        overall,
+                        f"{FEATURE_METHOD_NAMES[method]}: {stage}"
+                    )
             try:
                 result = self._train_single(
                     df, text_column=text_column, label_column=label_column,
                     test_size=test_size, random_state=random_state,
-                    dataset_id=dataset_id, feature_method=feature_method
+                    dataset_id=dataset_id, feature_method=feature_method,
+                    progress_callback=method_callback
                 )
                 results[feature_method] = {
                     "metrics": result["metrics"],

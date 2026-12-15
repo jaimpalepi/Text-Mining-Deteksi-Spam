@@ -49,6 +49,7 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
                 "dataset_id": self.dataset_id,
                 "text_column": "Message",
                 "label_column": "Spam/Ham",
+                "progress_id": "c" * 32,
             },
         )
 
@@ -58,6 +59,39 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
         self.assertEqual(result["training_info"]["feature_method"], "tfidf")
         model_info = self.client.get("/api/model/info").get_json()
         self.assertEqual(set(model_info["comparison_results"]), {"tfidf"})
+        progress = self.client.get("/api/train/progress/" + "c" * 32).get_json()
+        self.assertEqual(progress["status"], "completed")
+        self.assertEqual(progress["progress"], 100)
+
+    def test_training_reports_progress_stages(self):
+        rows = []
+        rows.extend(
+            (f"claim free prize offer {index}", "spam")
+            for index in range(20)
+        )
+        rows.extend(
+            (f"team meeting project discussion {index}", "ham")
+            for index in range(20)
+        )
+        df = pd.DataFrame(rows, columns=["Message", "Spam/Ham"])
+        progress_events = []
+
+        backend.service.train(
+            df,
+            text_column="Message",
+            label_column="Spam/Ham",
+            dataset_id="d" * 32,
+            feature_method="tfidf",
+            progress_callback=lambda percentage, stage:
+                progress_events.append((percentage, stage)),
+        )
+
+        percentages = [percentage for percentage, _ in progress_events]
+        self.assertGreater(len(progress_events), 5)
+        self.assertEqual(percentages, sorted(percentages))
+        self.assertEqual(percentages[-1], 100)
+        self.assertTrue(any("Preprocessing" in stage for _, stage in progress_events))
+        self.assertTrue(any("LinearSVC" in stage for _, stage in progress_events))
 
     def tearDown(self):
         backend.service = self.original_service

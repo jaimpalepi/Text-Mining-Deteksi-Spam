@@ -22,6 +22,7 @@ Upload baru disimpan di `%LOCALAPPDATA%\TextGuard\uploads` agar Live Server tida
 - `POST /api/dataset/reset` — menghapus dataset aktif dan mereset model/evaluasi (JSON `dataset_id`).
 - `POST /api/preprocess` — preprocessing teks (JSON `text`).
 - `POST /api/train` — training model dari dataset yang sudah diunggah (multipart `dataset_id`, `text_column`, `label_column`, `feature_method`, `test_size`, `random_state`), atau langsung dari `file`. `feature_method` dapat diisi `tfidf`, `word2vec`, `fasttext`, atau `all`; default-nya `tfidf`.
+- `GET /api/train/progress/<progress_id>` — persentase, tahap, dan status training. Kirim `progress_id` 32 karakter heksadesimal pada request training untuk memantau proses tersebut.
 - `POST /api/predict` — prediksi satu pesan.
 - `POST /api/predict/batch` — prediksi banyak pesan.
 - `POST /api/summarize` — extractive summarization.

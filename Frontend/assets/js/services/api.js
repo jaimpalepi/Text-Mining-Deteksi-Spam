@@ -35,12 +35,15 @@ export const api = {
     return request("/api/dataset/preview", { method: "POST", body: f }, 60000);
   },
   resetDataset: datasetId => request("/api/dataset/reset", json({ dataset_id: datasetId })),
-  trainDataset: (datasetId, textColumn, labelColumn, featureMethod = "tfidf") => {
+  trainingProgress: progressId => request(`/api/train/progress/${progressId}`),
+  trainDataset: (datasetId, textColumn, labelColumn, featureMethod = "tfidf",
+                 progressId) => {
     const f = new FormData();
     f.append("dataset_id", datasetId);
     f.append("text_column", textColumn);
     f.append("label_column", labelColumn);
     f.append("feature_method", featureMethod);
+    if (progressId) f.append("progress_id", progressId);
     f.append("test_size", "0.2");
     f.append("random_state", "42");
     return request("/api/train", { method: "POST", body: f }, 600000);

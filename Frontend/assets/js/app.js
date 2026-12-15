@@ -1,4 +1,4 @@
-import { api } from "./services/api.js?v=training-method-choice-v1";
+import { api } from "./services/api.js?v=training-progress-v1";
 import { showToast } from "./components/toast.js";
 
 const pageInfo = {
@@ -423,6 +423,53 @@ function renderPrediction(result) {
     esc(result.processed_text) + '</pre>';
 }
 
+function createProgressId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)))
+    .map(byte => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function trainingProgressMarkup(progress) {
+  const percentage = Math.max(0, Math.min(100, Number(progress.progress) || 0));
+  const stateLabel = progress.status === "completed" ? "Selesai" :
+    progress.status === "failed" ? "Gagal" : "Sedang berjalan";
+  return '<section class="training-progress" role="status">' +
+    '<div class="training-progress-heading"><strong>Training ' + stateLabel +
+    '</strong><span>' + percentage + '%</span></div>' +
+    '<div class="training-progress-track" role="progressbar" aria-label="Progress training" ' +
+    'aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + percentage + '">' +
+    '<span style="width:' + percentage + '%"></span></div>' +
+    '<p>' + esc(progress.stage || "Menyiapkan training...") + '</p></section>';
+}
+
+function startTrainingProgressPolling(progressId) {
+  let stopped = false;
+  let requestPending = false;
+  let intervalId;
+  const poll = async () => {
+    if (stopped || requestPending) return;
+    requestPending = true;
+    try {
+      const progress = await api.trainingProgress(progressId);
+      showResult("#datasetResult", trainingProgressMarkup(progress));
+    } catch (error) {
+      stopped = true;
+      clearInterval(intervalId);
+      showResult("#datasetResult",
+        '<div class="error-panel">Progress training tidak dapat diperbarui: ' +
+        esc(error.message) + '. Proses training mungkin tetap berjalan.</div>');
+    } finally {
+      requestPending = false;
+    }
+  };
+  intervalId = setInterval(poll, 700);
+  setTimeout(poll, 300);
+  return () => {
+    stopped = true;
+    clearInterval(intervalId);
+  };
+}
+
 async function processDataset(upload) {
   const files = upload
     ? Array.from(document.querySelector("#datasetFiles").files)
@@ -441,6 +488,7 @@ async function processDataset(upload) {
   );
   if (!buttonElement) return;
   buttonElement.disabled = true;
+  let stopProgressPolling = () => {};
   try {
     if (upload) {
       const newDatasets = [];
@@ -524,13 +572,21 @@ async function processDataset(upload) {
       processed_sample: preview.processed_sample
     });
 
-    showResult("#datasetResult", '<div class="loading">Preprocessing, pembagian data 80/20, dan training model sedang berjalan...</div>');
-    const result = await api.trainDataset(
+    const progressId = createProgressId();
+    showResult("#datasetResult", trainingProgressMarkup({
+      progress: 0,
+      stage: "Mengirim permintaan training...",
+      status: "running"
+    }));
+    const trainingRequest = api.trainDataset(
       currentDataset.dataset_id,
       currentDataset.text_column,
       currentDataset.label_column,
-      featureMethod
+      featureMethod,
+      progressId
     );
+    stopProgressPolling = startTrainingProgressPolling(progressId);
+    const result = await trainingRequest;
     if (result.comparison) {
       const rows = Object.entries(result.comparison).map(([method, item]) => ({
         "Metode": FEATURE_METHOD_LABELS[method] || method,
@@ -558,11 +614,13 @@ async function processDataset(upload) {
     showToast("Training dan evaluasi berhasil.", "success");
     await renderPage(activePage);
   } catch (error) {
+    stopProgressPolling();
     if (activePage === "dataset") {
       showResult("#datasetResult", '<div class="error-panel">' + esc(error.message) + '</div>');
     }
     showToast(error.message, "error");
   } finally {
+    stopProgressPolling();
     if (buttonElement.isConnected) buttonElement.disabled = false;
   }
 }

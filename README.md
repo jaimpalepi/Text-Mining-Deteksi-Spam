@@ -7,6 +7,7 @@ TextGuard adalah aplikasi web untuk melatih dan menggunakan model klasifikasi pe
 - Upload satu atau beberapa file CSV, kemudian memilih dataset dari daftar upload pada tab browser.
 - Pratinjau dataset dan contoh hasil preprocessing.
 - Pilihan metode training: **TF-IDF**, **Word2Vec**, atau **FastText**. Antarmuka menjalankan hanya metode yang dipilih; TF-IDF menjadi pilihan default dan biasanya paling cepat.
+- Progress bar training yang menampilkan persentase dan tahap yang sedang berlangsung, termasuk epoch embedding untuk Word2Vec/FastText.
 - Pembagian data training/pengujian secara stratified dengan rasio 80:20.
 - Evaluasi Accuracy, Precision, Recall, F1-score, classification report, dan confusion matrix.
 - Prediksi satu pesan atau sekumpulan pesan.
@@ -63,7 +64,7 @@ Label dataset dinormalisasi menjadi dua kelas internal: `spam` dan `ham` (ditamp
 
 1. **Upload:** pilih satu atau beberapa CSV. Backend menyimpan setiap file dengan ID unik, membaca header serta sampel data, dan mencoba mendeteksi kolom teks dan label.
 2. **Pilih dataset:** pilih salah satu file yang diunggah. Frontend menampilkan nama, jumlah baris, kolom, dan pratinjau. Untuk CSV yang sangat lebar, pratinjau dibatasi agar halaman tetap responsif.
-3. **Pilih metode dan training:** pilih TF-IDF, Word2Vec, atau FastText lalu mulai training. Backend membaca dataset, membersihkan data, melakukan preprocessing, membagi data secara stratified menjadi 80% training dan 20% pengujian dengan `random_state=42`, lalu menjalankan tahapan berikut untuk metode yang dipilih:
+3. **Pilih metode dan training:** pilih TF-IDF, Word2Vec, atau FastText lalu mulai training. Progress bar diperbarui dari status backend selama data dibersihkan, preprocessing, pembentukan fitur, fitting classifier, evaluasi, dan penyimpanan model. Untuk Word2Vec/FastText, progress juga menampilkan epoch embedding. Backend membaca dataset, membersihkan data, melakukan preprocessing, membagi data secara stratified menjadi 80% training dan 20% pengujian dengan `random_state=42`, lalu menjalankan tahapan berikut untuk metode yang dipilih:
    - **TF-IDF:** teks training diubah menjadi bobot unigram dan bigram. Bobot memperhitungkan seberapa sering suatu istilah muncul pada pesan serta seberapa jarang istilah itu muncul di seluruh dataset. Implementasi memakai maksimal 10.000 fitur dan sublinear term frequency. Hasilnya berupa vektor sparse yang menunjukkan istilah penting pada setiap pesan.
    - **Word2Vec:** model CBOW mempelajari vektor dense 100 dimensi dengan menebak kata berdasarkan kata-kata di sekitarnya (window 5). Vektor semua kata dalam satu pesan dirata-ratakan menjadi satu vektor pesan.
    - **FastText:** model Skip-gram mempelajari vektor dense 100 dimensi dengan menebak kata-kata di sekitar sebuah kata (window 5). Selain kata utuh, FastText menggunakan potongan karakter/subword untuk membentuk representasi kata, sehingga variasi atau kata yang jarang ditemui dapat memiliki representasi yang lebih berguna. Vektor kata dalam pesan juga dirata-ratakan menjadi vektor pesan.
@@ -122,6 +123,7 @@ Backend menyediakan endpoint utama berikut:
 | `POST` | `/api/dataset/reset` | Menghapus dataset aktif serta mereset model dan evaluasi |
 | `POST` | `/api/preprocess` | Melihat hasil preprocessing satu teks |
 | `POST` | `/api/train` | Melatih model dari dataset yang sudah diunggah atau CSV langsung |
+| `GET` | `/api/train/progress/<progress_id>` | Mengambil persentase dan tahap training yang sedang berjalan |
 | `POST` | `/api/predict` | Prediksi satu pesan |
 | `POST` | `/api/predict/batch` | Prediksi beberapa pesan |
 | `POST` | `/api/summarize` | Membuat ringkasan ekstraktif |

@@ -1,6 +1,7 @@
 import os
 import re
 import uuid
+from threading import Lock
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import pandas as pd
@@ -22,6 +23,27 @@ app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64 MiB
 CORS(app)  # Untuk development; batasi origin frontend saat deployment.
 
 service = TextMiningService(model_dir=MODEL_DIR)
+training_progress = {}
+training_progress_lock = Lock()
+
+
+def _set_training_progress(progress_id, dataset_id, percentage, stage,
+                           status="running", error=None):
+    with training_progress_lock:
+        training_progress[progress_id] = {
+            "progress_id": progress_id,
+            "dataset_id": dataset_id,
+            "progress": max(0, min(100, int(percentage))),
+            "stage": stage,
+            "status": status,
+            "error": error
+        }
+        if len(training_progress) > 100:
+            for old_id, item in list(training_progress.items()):
+                if item["status"] != "running":
+                    training_progress.pop(old_id, None)
+                    if len(training_progress) <= 80:
+                        break
 
 
 def _dataset_path(dataset_id):
@@ -259,9 +281,18 @@ def train():
     text_column = request.form.get("text_column", "text")
     label_column = request.form.get("label_column", "label")
     feature_method = request.form.get("feature_method", "tfidf")
+    progress_id = request.form.get("progress_id") or uuid.uuid4().hex
+    if not re.fullmatch(r"[a-f0-9]{32}", progress_id):
+        return jsonify({"error": "ID progress training tidak valid."}), 400
 
+    _set_training_progress(
+        progress_id, dataset_id, 0, "Membaca dataset dan menyiapkan training..."
+    )
     try:
         df = pd.read_csv(path)
+        _set_training_progress(
+            progress_id, dataset_id, 5, "Dataset selesai dibaca."
+        )
         result = service.train(
             df,
             text_column=text_column,
@@ -270,13 +301,38 @@ def train():
             random_state=int(request.form.get("random_state", 42)),
             dataset_id=dataset_id,
             feature_method=feature_method,
+            progress_callback=lambda percentage, stage: _set_training_progress(
+                progress_id, dataset_id, percentage, stage
+            )
+        )
+        _set_training_progress(
+            progress_id, dataset_id, 100, "Training selesai.", status="completed"
         )
         return jsonify(result)
     except ValueError as exc:
+        _set_training_progress(
+            progress_id, dataset_id, 100, "Training gagal.",
+            status="failed", error=str(exc)
+        )
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
         app.logger.exception("Training gagal")
+        _set_training_progress(
+            progress_id, dataset_id, 100, "Training gagal.",
+            status="failed", error=str(exc)
+        )
         return jsonify({"error": f"Training gagal: {exc}"}), 500
+
+
+@app.get("/api/train/progress/<progress_id>")
+def train_progress(progress_id):
+    if not re.fullmatch(r"[a-f0-9]{32}", progress_id or ""):
+        return jsonify({"error": "ID progress training tidak valid."}), 400
+    with training_progress_lock:
+        progress = training_progress.get(progress_id)
+    if progress is None:
+        return jsonify({"error": "Progress training tidak ditemukan."}), 404
+    return jsonify(progress)
 
 
 @app.post("/api/predict")
