@@ -69,16 +69,19 @@ def _infer_dataset_columns(df):
         score = min(average_length, 200) / 10
         if name in {
             "text", "message", "content", "body", "emailtext",
-            "pesan", "isipesan", "teks", "email"
+            "pesan", "isipesan", "isi", "email"
         }:
             score += 120
-        if name in {"email", "emailcontent", "message_text", "messagetext"}:
+        if name in {
+            "email", "emailcontent", "message_text", "messagetext",
+            "pesanemail", "teks"
+        }:
             score += 110
         if "text" in name:
             score += 100
         if (
             "message" in name or "content" in name or "body" in name
-            or "pesan" in name or "teks" in name
+            or "pesan" in name or "isi" in name
         ):
             score += 80
         if "subject" in name:
