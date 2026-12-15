@@ -39,9 +39,9 @@ Lalu buka `http://127.0.0.1:5500/index.html`.
 
 ## Alur penggunaan
 
-1. **Dataset:** pilih satu atau beberapa CSV lalu klik **Upload Dataset**. Setelah berhasil diunggah, pilih dataset yang ingin digunakan dari daftar. Pratinjau data dan kolom terpilih otomatis akan tampil; klik **Mulai Training** untuk memulai proses.
+1. **Dataset:** pilih satu atau beberapa CSV lalu klik **Upload Dataset**. Setelah berhasil diunggah, pilih dataset yang ingin digunakan dari daftar. Periksa pratinjau, pilih satu metode training (TF-IDF sebagai pilihan tercepat, atau Word2Vec/FastText), lalu klik **Mulai Training**.
 2. **Preprocessing:** lihat hingga 8 contoh teks awal dan hasil preprocessing.
-3. **Training Model:** lihat dataset yang digunakan, proporsi data pelatihan/pengujian, serta status training. Training dimulai dari tombol **Mulai Training** di halaman Dataset. Random state 42 dipakai agar pembagian konsisten.
+3. **Training Model:** lihat dataset yang digunakan, metode yang dipakai, proporsi data pelatihan/pengujian, serta status training. Random state 42 dipakai agar pembagian konsisten.
 4. **Evaluasi Model:** lihat Accuracy, Precision, Recall, F1-score, dan confusion matrix. Di bawahnya tersedia hingga 50 contoh per kategori prediksi, beserta kata/frasa yang paling mendukung prediksi menurut model.
 5. **Deteksi Spam:** masukkan satu pesan atau beberapa pesan (satu pesan per baris) untuk mendapat prediksi.
 

@@ -25,6 +25,40 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
             common_path = None
         self.assertNotEqual(common_path, backend.BASE_DIR)
 
+    def test_training_defaults_to_one_fast_method(self):
+        rows = ["Message,Spam/Ham"]
+        rows.extend(
+            f'"claim your free prize offer {index}","spam"'
+            for index in range(20)
+        )
+        rows.extend(
+            f'"team meeting project discussion {index}","ham"'
+            for index in range(20)
+        )
+        upload = self.client.post(
+            "/api/dataset/preview",
+            data={"file": (io.BytesIO("\n".join(rows).encode("utf-8")), "single.csv")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(upload.status_code, 200)
+        self.dataset_id = upload.get_json()["dataset_id"]
+
+        training = self.client.post(
+            "/api/train",
+            data={
+                "dataset_id": self.dataset_id,
+                "text_column": "Message",
+                "label_column": "Spam/Ham",
+            },
+        )
+
+        self.assertEqual(training.status_code, 200)
+        result = training.get_json()
+        self.assertNotIn("comparison", result)
+        self.assertEqual(result["training_info"]["feature_method"], "tfidf")
+        model_info = self.client.get("/api/model/info").get_json()
+        self.assertEqual(set(model_info["comparison_results"]), {"tfidf"})
+
     def tearDown(self):
         backend.service = self.original_service
         if self.dataset_id:

@@ -258,7 +258,7 @@ def train():
 
     text_column = request.form.get("text_column", "text")
     label_column = request.form.get("label_column", "label")
-    feature_method = request.form.get("feature_method", "all")
+    feature_method = request.form.get("feature_method", "tfidf")
 
     try:
         df = pd.read_csv(path)

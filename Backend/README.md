@@ -21,7 +21,7 @@ Upload baru disimpan di `%LOCALAPPDATA%\TextGuard\uploads` agar Live Server tida
 - `POST /api/dataset/preview` — unggah CSV dengan multipart `file` untuk menerima metadata, daftar kolom, dan pratinjau hingga 12 kolom. Kirim `dataset_id`, `filename`, `text_column`, dan `label_column` pada request berikutnya untuk memvalidasi pilihan kolom dan menerima hingga 8 contoh preprocessing.
 - `POST /api/dataset/reset` — menghapus dataset aktif dan mereset model/evaluasi (JSON `dataset_id`).
 - `POST /api/preprocess` — preprocessing teks (JSON `text`).
-- `POST /api/train` — training model dari dataset yang sudah diunggah (multipart `dataset_id`, `text_column`, `label_column`, `test_size`, `random_state`), atau langsung dari `file`.
+- `POST /api/train` — training model dari dataset yang sudah diunggah (multipart `dataset_id`, `text_column`, `label_column`, `feature_method`, `test_size`, `random_state`), atau langsung dari `file`. `feature_method` dapat diisi `tfidf`, `word2vec`, `fasttext`, atau `all`; default-nya `tfidf`.
 - `POST /api/predict` — prediksi satu pesan.
 - `POST /api/predict/batch` — prediksi banyak pesan.
 - `POST /api/summarize` — extractive summarization.

@@ -1,4 +1,4 @@
-import { api } from "./services/api.js?v=dataset-select-v3";
+import { api } from "./services/api.js?v=training-method-choice-v1";
 import { showToast } from "./components/toast.js";
 
 const pageInfo = {
@@ -158,10 +158,23 @@ function renderDataset(info = {}) {
       ? '<div class="success-panel"><b>Dataset dan model siap digunakan.</b><br>' +
         fmt(trainingInfo.total_data) + ' data valid · pembagian training ' +
         pct(trainingInfo.train_percentage) + ' / testing ' +
-        pct(trainingInfo.test_percentage) + '.</div>'
+        pct(trainingInfo.test_percentage) + ' · metode: ' +
+        esc(FEATURE_METHOD_LABELS[trainingInfo.feature_method] || trainingInfo.feature_method) +
+        '.</div>'
       : "";
+    const featureMethod = currentDataset.feature_method || "tfidf";
+    const methodSelector = field("Metode training",
+      '<select id="featureMethodSelect">' +
+      '<option value="tfidf"' + (featureMethod === "tfidf" ? " selected" : "") +
+      '>TF-IDF + LinearSVC (paling cepat)</option>' +
+      '<option value="word2vec"' + (featureMethod === "word2vec" ? " selected" : "") +
+      '>Word2Vec + LinearSVC</option>' +
+      '<option value="fasttext"' + (featureMethod === "fasttext" ? " selected" : "") +
+      '>FastText + LinearSVC</option>' +
+      '</select>');
     const actions = '<div class="grid form-grid">' +
-      (trainingInfo ? "" : button("Mulai Training", "startTrainingBtn", "button")) +
+      button(trainingInfo ? "Latih Ulang dengan Metode Ini" : "Mulai Training",
+        "startTrainingBtn", "button") +
       button("Hapus Dataset Ini", "changeDatasetBtn", "button", "button-secondary") +
       '</div>';
     selectedView = '<section class="stack"><div class="dataset-active"><span>Dataset terpilih</span><strong>' +
@@ -170,6 +183,8 @@ function renderDataset(info = {}) {
       (currentDataset.text_column ? ' · teks: ' + esc(currentDataset.text_column) : "") +
       (currentDataset.label_column ? ' · label: ' + esc(currentDataset.label_column) : "") +
       '</small></div><h3>Pratinjau Dataset</h3>' + previewNote + sampleTable +
+      methodSelector +
+      '<p class="muted">Pilih satu metode saja. TF-IDF biasanya paling cepat; Word2Vec dan FastText perlu waktu tambahan untuk melatih embedding.</p>' +
       trainingStatus + actions + '</section>';
   }
 
@@ -450,7 +465,8 @@ async function processDataset(upload) {
             text_column: preview.text_column || "",
             label_column: preview.label_column || "",
             label_distribution: preview.label_distribution,
-            processed_sample: preview.processed_sample
+            processed_sample: preview.processed_sample,
+            feature_method: "tfidf"
           });
         } catch (error) {
           uploadErrors.push(file.name + ": " + error.message);
@@ -477,6 +493,7 @@ async function processDataset(upload) {
 
     const textColumn = currentDataset.text_column;
     const labelColumn = currentDataset.label_column;
+    const featureMethod = document.querySelector("#featureMethodSelect").value;
     if (!textColumn || !labelColumn) {
       showToast("Kolom teks dan label tidak dapat ditentukan otomatis.", "error");
       return;
@@ -489,7 +506,7 @@ async function processDataset(upload) {
       ...currentDataset,
       text_column: textColumn,
       label_column: labelColumn,
-      feature_method: "all"
+      feature_method: featureMethod
     });
     showResult("#datasetResult", '<div class="loading">Memeriksa kolom dan menyiapkan sampel preprocessing...</div>');
     const preview = await api.previewDatasetColumns(
@@ -511,7 +528,8 @@ async function processDataset(upload) {
     const result = await api.trainDataset(
       currentDataset.dataset_id,
       currentDataset.text_column,
-      currentDataset.label_column
+      currentDataset.label_column,
+      featureMethod
     );
     if (result.comparison) {
       const rows = Object.entries(result.comparison).map(([method, item]) => ({

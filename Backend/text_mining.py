@@ -99,6 +99,7 @@ class TextMiningService:
     def train(self, df, text_column="text", label_column="label",
               test_size=0.2, random_state=42, dataset_id=None,
               feature_method="tfidf"):
+        self._prepare_comparison_dataset(dataset_id)
         if feature_method == "all":
             return self.train_comparison(
                 df, text_column=text_column, label_column=label_column,
@@ -275,6 +276,7 @@ class TextMiningService:
 
     def train_comparison(self, df, text_column="text", label_column="label",
                          test_size=0.2, random_state=42, dataset_id=None):
+        self._prepare_comparison_dataset(dataset_id)
         results = {}
         errors = {}
         for feature_method in FEATURE_METHODS:
@@ -312,6 +314,14 @@ class TextMiningService:
             "training_info": self.training_info,
             "evaluation_samples": self.evaluation_samples
         }
+
+    def _prepare_comparison_dataset(self, dataset_id):
+        previous_dataset_ids = {
+            item.get("training_info", {}).get("dataset_id")
+            for item in self.comparison_results.values()
+        }
+        if previous_dataset_ids and previous_dataset_ids != {dataset_id}:
+            self.comparison_results = {}
 
     def _record_comparison(self, feature_method, result):
         self.comparison_results[feature_method] = {
