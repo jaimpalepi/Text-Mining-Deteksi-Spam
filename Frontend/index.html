@@ -13,24 +13,17 @@
 <body>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
-      <a class="brand" href="#dashboard" aria-label="Deteksi Spam">
+      <a class="brand" href="#dataset" aria-label="Deteksi Spam">
         <span class="brand-mark">D</span>
         <span><strong>Deteksi Spam</strong><small>TEXT MINING</small></span>
       </a>
 
       <nav class="nav-menu" aria-label="Navigasi utama">
-        <a class="nav-link active" href="#dashboard" data-page="dashboard"><span class="nav-icon">▦</span>Dashboard</a>
-        <a class="nav-link" href="#dataset" data-page="dataset"><span class="nav-icon">▤</span>Dataset</a>
+        <a class="nav-link active" href="#dataset" data-page="dataset"><span class="nav-icon">▤</span>Dataset</a>
         <a class="nav-link" href="#preprocessing" data-page="preprocessing"><span class="nav-icon">⌘</span>Preprocessing</a>
         <a class="nav-link" href="#training" data-page="training"><span class="nav-icon">◈</span>Training Model</a>
-        <a class="nav-link" href="#detection" data-page="detection"><span class="nav-icon">⬡</span>Deteksi Spam</a>
-        <a class="nav-link" href="#summarization" data-page="summarization"><span class="nav-icon">▧</span>Ringkasan Teks</a>
-      </nav>
-
-      <div class="nav-label nav-label-spaced">INSIGHTS</div>
-      <nav class="nav-menu" aria-label="Navigasi analitik">
         <a class="nav-link" href="#evaluation" data-page="evaluation"><span class="nav-icon">⌁</span>Evaluasi Model</a>
-        <a class="nav-link" href="#history" data-page="history"><span class="nav-icon">◷</span>Riwayat Analisis</a>
+        <a class="nav-link" href="#detection" data-page="detection"><span class="nav-icon">⬡</span>Deteksi Spam</a>
       </nav>
 
       <div class="sidebar-bottom">
@@ -54,8 +47,8 @@
       <section class="page-content">
         <div class="page-heading">
           <div><p class="eyebrow">TEXT MINING WORKSPACE</p>
-            <h1 id="pageTitle">Dashboard</h1>
-            <p id="pageSubtitle">Analisis Spam</p></div>
+            <h1 id="pageTitle">Dataset</h1>
+            <p id="pageSubtitle">Unggah dan mulai proses dataset.</p></div>
           <button class="button button-secondary" id="refreshButton"><span>↻</span> Perbarui status</button>
         </div>
 
@@ -64,6 +57,6 @@
       </section>
     </main>
   </div>
-  <script type="module" src="assets/js/app.js"></script>
+  <script type="module" src="assets/js/app.js?v=dataset-preview-v2"></script>
 </body>
 </html>

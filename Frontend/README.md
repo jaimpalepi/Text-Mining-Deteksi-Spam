@@ -1,18 +1,16 @@
 # TextGuard — Cara Menjalankan Aplikasi
 
-TextGuard adalah aplikasi web untuk melihat dan menguji preprocessing teks, melatih model deteksi spam, mengklasifikasikan pesan, dan membuat ringkasan teks. Backend menggunakan Flask dan frontend menggunakan HTML, CSS, serta JavaScript.
+TextGuard menyediakan lima halaman: Dataset, Preprocessing, Training Model, Evaluasi Model, dan Deteksi Spam.
 
 ## Prasyarat
 
 - Python 3.10–3.12 (disarankan)
 - Visual Studio Code
-- Ekstensi Live Server di VS Code, atau Python untuk menjalankan server web lokal
+- Ekstensi Live Server di VS Code, atau Python untuk server web lokal
 
-Jalankan perintah berikut dari folder utama repository.
+## Menjalankan backend
 
-## 1. Siapkan dan jalankan backend
-
-Buka terminal PowerShell, lalu jalankan:
+Dari folder utama repository, jalankan di PowerShell:
 
 ```powershell
 cd .\Backend
@@ -23,54 +21,42 @@ python -c "import nltk; nltk.download('stopwords')"
 python app.py
 ```
 
-Backend tersedia di `http://localhost:5000`. Biarkan terminal ini tetap terbuka. Pastikan API aktif dengan membuka `http://localhost:5000/api/health`; respons normal berisi `"status": "ok"`.
+Backend berjalan di `http://localhost:5000`. Pastikan statusnya aktif dengan membuka `http://localhost:5000/api/health`.
 
-Jika PowerShell menolak aktivasi virtual environment, jalankan perintah ini pada terminal yang sama, lalu aktifkan kembali:
+Jika PowerShell menolak aktivasi virtual environment, jalankan `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`, kemudian aktifkan lagi.
 
-```powershell
-Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-```
+## Menjalankan frontend
 
-## 2. Buka frontend
+Di VS Code, klik kanan `Frontend\index.html` dan pilih **Open with Live Server**. Buka alamat yang diberikan, biasanya `http://127.0.0.1:5500/Frontend/index.html`.
 
-Di VS Code, buka folder utama repository. Klik kanan `Frontend\index.html`, lalu pilih **Open with Live Server**. Buka alamat yang ditampilkan Live Server, biasanya `http://127.0.0.1:5500/Frontend/index.html`.
-
-Alternatif tanpa ekstensi Live Server: buka terminal kedua dari folder utama repository dan jalankan:
+Alternatif tanpa Live Server, dari folder utama repository jalankan:
 
 ```powershell
 python -m http.server 5500 --directory Frontend
 ```
 
-Kemudian buka `http://127.0.0.1:5500/index.html`.
+Lalu buka `http://127.0.0.1:5500/index.html`.
 
-Indikator di sidebar akan menunjukkan **Server aktif** jika frontend berhasil terhubung ke backend. Alamat backend dapat diubah di `assets\js\config.js`.
+## Alur penggunaan
 
-## 3. Periksa dataset dan latih model
+1. **Dataset:** klik **Upload Dataset** untuk mengunggah CSV. Setelah nama file dan pratinjau baris data tampil, pilih kolom teks serta kolom label dari daftar kolom, lalu klik **Mulai Training**.
+2. **Preprocessing:** lihat hingga 8 contoh teks awal dan hasil preprocessing.
+3. **Training Model:** lihat dataset yang digunakan, proporsi data pelatihan/pengujian, serta status training. Training dimulai dari tombol **Mulai Training** di halaman Dataset. Random state 42 dipakai agar pembagian konsisten.
+4. **Evaluasi Model:** lihat Accuracy, Precision, Recall, F1-score, dan confusion matrix. Di bawahnya tersedia hingga 50 contoh per kategori prediksi, beserta kata/frasa yang paling mendukung prediksi menurut model.
+5. **Deteksi Spam:** masukkan satu pesan atau beberapa pesan (satu pesan per baris) untuk mendapat prediksi.
 
-1. Pilih menu **Dataset**, pilih CSV, lalu klik **Periksa Dataset** untuk melihat kolom dan contoh isinya.
-2. Pilih **Training Model** dan unggah file CSV yang sama pada halaman tersebut.
-3. Untuk dataset bawaan `Dataset\spam_email_dataset.csv`, gunakan:
-   - Kolom teks: `Message`
-   - Kolom label: `Spam/Ham`
-   - Test size: `0.2`
-   - Random state: `42`
-4. Klik **Mulai Training SVM** dan tunggu sampai metrik serta confusion matrix tampil.
+Pada CSV dengan banyak kolom, pratinjau membatasi jumlah kolom yang ditampilkan agar halaman tetap responsif; semua kolom tetap tersedia untuk dipilih.
 
-Ukuran maksimum upload adalah **64 MiB**. Dataset bawaan berukuran sekitar **55 MiB**. Model hasil training disimpan di `Backend\models\spam_model.joblib`, sehingga dapat dimuat kembali saat backend dijalankan ulang.
+Untuk evaluasi, metrik dihitung dari seluruh data uji; contoh yang ditampilkan dibatasi agar halaman tetap mudah digunakan. Kata/frasa alasan adalah sinyal yang dipelajari model, bukan penjelasan sebab-akibat yang pasti.
 
-## 4. Gunakan fitur aplikasi
+Ukuran maksimum upload adalah **64 MiB**. Dataset bawaan berukuran sekitar **55 MiB**. ID dataset dan sampel preprocessing disimpan pada sesi tab browser; unggahan CSV tersimpan di `Backend\uploads`. Tombol **Ubah Dataset** menghapus dataset aktif, model, dan hasil evaluasi sebelum kembali ke form upload.
 
-- **Preprocessing:** masukkan teks untuk melihat hasil pemrosesan.
-- **Deteksi Spam:** latih model terlebih dahulu, lalu masukkan satu pesan atau beberapa pesan (satu pesan per baris).
-- **Ringkasan Teks:** masukkan teks, tentukan rasio dan jumlah maksimum kalimat, lalu buat ringkasan.
-- **Evaluasi Model:** lihat metrik training dan confusion matrix.
-- **Riwayat Analisis:** melihat aktivitas yang disimpan secara lokal pada browser.
+## Jika terjadi masalah
 
-## Masalah umum
+- **Server tidak aktif:** pastikan `python app.py` masih berjalan dan `assets\js\config.js` mengarah ke `http://localhost:5000`.
+- **HTTP 413:** file melebihi batas 64 MiB.
+- **Dataset tidak ditemukan:** unggah kembali melalui halaman Dataset.
+- **Model belum tersedia:** jalankan training sebelum membuka evaluasi atau deteksi.
+- **Perubahan backend belum berlaku:** hentikan server dengan `Ctrl+C`, lalu jalankan `python app.py` kembali.
 
-- **Indikator server tidak aktif:** pastikan backend masih berjalan di terminal dan alamat di `assets\js\config.js` adalah `http://localhost:5000`.
-- **Upload mendapat HTTP 413:** file melampaui batas upload 64 MiB.
-- **Model belum tersedia saat deteksi:** lakukan training terlebih dahulu.
-- **Perubahan backend belum terlihat:** hentikan server dengan `Ctrl+C`, lalu jalankan kembali `python app.py`.
-
-Untuk menghentikan server backend atau server web lokal, tekan `Ctrl+C` pada terminal yang menjalankannya.
+Hentikan backend atau server frontend dengan `Ctrl+C` pada terminal masing-masing.

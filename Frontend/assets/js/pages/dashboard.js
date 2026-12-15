@@ -3,15 +3,15 @@ export function renderDashboard() {
     <div class="grid stats-grid">
       ${stat("▤", "Total Email", "—", "Menunggu data dataset")}
       ${stat("⬡", "Email Spam", "—", "Menunggu distribusi label", "red")}
-      ${stat("✓", "Email Ham", "—", "Menunggu distribusi label", "green")}
+      ${stat("✓", "Email Tidak Spam", "—", "Menunggu distribusi label", "green")}
       ${stat("◈", "Akurasi Model", "—", "Belum ada model terlatih")}
     </div>
 
     <div class="grid content-grid">
       <section class="card">
-        <div class="card-heading"><div><h2>Distribusi Dataset</h2><p>Perbandingan email spam dan ham</p></div><span class="pill">Dataset</span></div>
+        <div class="card-heading"><div><h2>Distribusi Dataset</h2><p>Perbandingan email spam dan tidak spam</p></div><span class="pill">Dataset</span></div>
         <div class="panel-placeholder"><strong>Belum ada data dataset</strong><p>Setelah modul Dataset terhubung ke API, grafik distribusi akan tampil di area ini.</p></div>
-        <div class="chart-legend"><span><i class="legend-dot"></i>Spam</span><span><i class="legend-dot alt"></i>Ham</span></div>
+        <div class="chart-legend"><span><i class="legend-dot"></i>Spam</span><span><i class="legend-dot alt"></i>Tidak Spam</span></div>
       </section>
       <section class="card">
         <div class="card-heading"><div><h2>Status Model</h2><p>Kondisi model klasifikasi saat ini</p></div></div>

@@ -21,7 +21,29 @@ const json = data => ({ method: "POST", headers: { "Content-Type": "application/
 export const api = {
   health: () => request("/api/health"),
   modelInfo: () => request("/api/model/info"),
-  previewDataset: file => { const f = new FormData(); f.append("file", file); return request("/api/dataset/preview", { method: "POST", body: f }, 60000); },
+  previewDataset: file => {
+    const f = new FormData();
+    f.append("file", file);
+    return request("/api/dataset/preview", { method: "POST", body: f }, 60000);
+  },
+  previewDatasetColumns: (datasetId, filename, textColumn, labelColumn) => {
+    const f = new FormData();
+    f.append("dataset_id", datasetId);
+    f.append("filename", filename);
+    f.append("text_column", textColumn);
+    f.append("label_column", labelColumn);
+    return request("/api/dataset/preview", { method: "POST", body: f }, 60000);
+  },
+  resetDataset: datasetId => request("/api/dataset/reset", json({ dataset_id: datasetId })),
+  trainDataset: (datasetId, textColumn, labelColumn) => {
+    const f = new FormData();
+    f.append("dataset_id", datasetId);
+    f.append("text_column", textColumn);
+    f.append("label_column", labelColumn);
+    f.append("test_size", "0.2");
+    f.append("random_state", "42");
+    return request("/api/train", { method: "POST", body: f }, 600000);
+  },
   train: (file, textColumn, labelColumn, testSize, randomState) => {
     const f = new FormData(); f.append("file", file); f.append("text_column", textColumn); f.append("label_column", labelColumn); f.append("test_size", testSize); f.append("random_state", randomState);
     return request("/api/train", { method: "POST", body: f }, 600000);
