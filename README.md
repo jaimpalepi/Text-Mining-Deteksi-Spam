@@ -63,7 +63,12 @@ Label dataset dinormalisasi menjadi dua kelas internal: `spam` dan `ham` (ditamp
 
 1. **Upload:** pilih satu atau beberapa CSV. Backend menyimpan setiap file dengan ID unik, membaca header serta sampel data, dan mencoba mendeteksi kolom teks dan label.
 2. **Pilih dataset:** pilih salah satu file yang diunggah. Frontend menampilkan nama, jumlah baris, kolom, dan pratinjau. Untuk CSV yang sangat lebar, pratinjau dibatasi agar halaman tetap responsif.
-3. **Pilih metode dan training:** pilih TF-IDF, Word2Vec, atau FastText lalu mulai training. Backend membaca dataset, membersihkan data, melakukan preprocessing, membagi data secara stratified menjadi 80% training dan 20% pengujian dengan `random_state=42`, lalu melatih metode yang dipilih.
+3. **Pilih metode dan training:** pilih TF-IDF, Word2Vec, atau FastText lalu mulai training. Backend membaca dataset, membersihkan data, melakukan preprocessing, membagi data secara stratified menjadi 80% training dan 20% pengujian dengan `random_state=42`, lalu menjalankan tahapan berikut untuk metode yang dipilih:
+   - **TF-IDF:** teks training diubah menjadi bobot unigram dan bigram. Bobot memperhitungkan seberapa sering suatu istilah muncul pada pesan serta seberapa jarang istilah itu muncul di seluruh dataset. Implementasi memakai maksimal 10.000 fitur dan sublinear term frequency. Hasilnya berupa vektor sparse yang menunjukkan istilah penting pada setiap pesan.
+   - **Word2Vec:** model CBOW mempelajari vektor dense 100 dimensi dengan menebak kata berdasarkan kata-kata di sekitarnya (window 5). Vektor semua kata dalam satu pesan dirata-ratakan menjadi satu vektor pesan.
+   - **FastText:** model Skip-gram mempelajari vektor dense 100 dimensi dengan menebak kata-kata di sekitar sebuah kata (window 5). Selain kata utuh, FastText menggunakan potongan karakter/subword untuk membentuk representasi kata, sehingga variasi atau kata yang jarang ditemui dapat memiliki representasi yang lebih berguna. Vektor kata dalam pesan juga dirata-ratakan menjadi vektor pesan.
+   
+   Setelah representasi fitur terbentuk, **LinearSVC** belajar membuat batas pemisah antara kelas spam dan tidak spam dari data training. Saat prediksi, pesan direpresentasikan dengan vectorizer atau embedding hasil training yang sama, kemudian posisi vektornya terhadap batas tersebut menentukan kelas.
 4. **Evaluasi:** model memprediksi data pengujian yang tidak dipakai saat fitting. Backend menghitung metrik dan confusion matrix, lalu menyimpan model, metrik, metode, dan contoh evaluasi.
 5. **Deteksi:** teks baru melewati preprocessing yang sama, diubah memakai vectorizer/embedding dari model tersimpan, lalu diklasifikasikan sebagai spam atau tidak spam.
 
