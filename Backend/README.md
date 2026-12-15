@@ -13,6 +13,7 @@ python app.py
 
 Backend berjalan di `http://localhost:5000`.
 Ukuran maksimum upload CSV adalah 64 MiB; dataset bawaan proyek berukuran sekitar 55 MiB.
+Upload baru disimpan di `%LOCALAPPDATA%\TextGuard\uploads` agar Live Server tidak memuat ulang frontend saat berkas berubah. Upload lama di `Backend\uploads` tetap dapat digunakan.
 
 ## Endpoint
 

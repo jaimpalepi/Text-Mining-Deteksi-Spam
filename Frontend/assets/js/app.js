@@ -1,4 +1,4 @@
-import { api } from "./services/api.js?v=correct-only-categories-v1";
+import { api } from "./services/api.js?v=dataset-select-v3";
 import { showToast } from "./components/toast.js";
 
 const pageInfo = {
@@ -16,12 +16,14 @@ const FEATURE_METHOD_LABELS = {
 const FEATURE_METHOD_ORDER = ["tfidf", "word2vec", "fasttext"];
 const pageView = document.querySelector("#pageView");
 const DATASET_SESSION_KEY = "textguard-current-dataset";
+const DATASET_LIST_SESSION_KEY = "textguard-uploaded-datasets";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
 }[character]));
 const fmt = value => Number(value ?? 0).toLocaleString("id-ID");
 const pct = value => `${(Number(value || 0) * 100).toFixed(2)}%`;
 let currentDataset = readCurrentDataset();
+let uploadedDatasets = readUploadedDatasets();
 let activePage = "dataset";
 let evaluationInfo = {};
 let evaluationMethod = "";
@@ -35,10 +37,40 @@ function readCurrentDataset() {
   }
 }
 
+function readUploadedDatasets() {
+  try {
+    const datasets = JSON.parse(sessionStorage.getItem(DATASET_LIST_SESSION_KEY) || "[]");
+    return Array.isArray(datasets)
+      ? datasets.filter(dataset => dataset?.dataset_id && Array.isArray(dataset.columns))
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveUploadedDatasets(datasets) {
+  uploadedDatasets = datasets;
+  try {
+    sessionStorage.setItem(DATASET_LIST_SESSION_KEY, JSON.stringify(datasets));
+  } catch (error) {
+    showToast("Daftar dataset hanya tersedia selama tab ini terbuka.", "error");
+  }
+}
+
+if (currentDataset?.dataset_id &&
+    !uploadedDatasets.some(dataset => dataset.dataset_id === currentDataset.dataset_id)) {
+  uploadedDatasets.push(currentDataset);
+  saveUploadedDatasets(uploadedDatasets);
+}
+
 function saveCurrentDataset(dataset) {
   currentDataset = dataset;
   try {
-    sessionStorage.setItem(DATASET_SESSION_KEY, JSON.stringify(dataset));
+    if (dataset) {
+      sessionStorage.setItem(DATASET_SESSION_KEY, JSON.stringify(dataset));
+    } else {
+      sessionStorage.removeItem(DATASET_SESSION_KEY);
+    }
   } catch (error) {
     showToast("Dataset siap dipakai pada tab ini, tetapi tidak dapat disimpan untuk pemuatan ulang.", "error");
   }
@@ -70,13 +102,29 @@ function resultTable(rows) {
 }
 
 function renderDataset(info = {}) {
+  const uploadForm = '<div class="stack">' +
+    field("File dataset (.csv)", '<input type="file" id="datasetFiles" accept=".csv,text/csv" multiple>') +
+    '<p class="muted">Pilih satu atau beberapa file CSV untuk diunggah. Setelah itu pilih dataset yang ingin digunakan.</p>' +
+    button("Upload Dataset", "uploadDatasetBtn", "button") +
+    '</div><div id="datasetResult" class="result-area"></div>';
+  const datasetOptions = uploadedDatasets.map(dataset =>
+    '<option value="' + esc(dataset.dataset_id) + '"' +
+    (currentDataset?.dataset_id === dataset.dataset_id ? " selected" : "") + '>' +
+    esc(dataset.filename) + ' · ' + fmt(dataset.row_count) + ' baris</option>'
+  ).join("");
+  const selector = uploadedDatasets.length
+    ? '<div class="stack">' + field("Dataset yang akan digunakan",
+      '<select id="datasetSelect" required><option value=""' +
+      (!currentDataset ? " selected" : "") +
+      ' disabled>Pilih dataset yang sudah diunggah</option>' + datasetOptions +
+      '</select>') + '</div>'
+    : '<div class="empty-state">Belum ada dataset yang diunggah. Upload CSV terlebih dahulu.</div>';
+
+  let selectedView = "";
   if (currentDataset) {
     const trainingInfo = info.training_info?.dataset_id === currentDataset.dataset_id
       ? info.training_info
       : null;
-    const summary = '<div class="dataset-active"><span>Dataset yang diunggah</span><strong>' +
-      esc(currentDataset.filename) + '</strong><small>' + fmt(currentDataset.row_count) +
-      ' baris · ' + currentDataset.columns.length + ' kolom</small></div>';
     const rawSample = currentDataset.raw_sample ||
       (currentDataset.processed_sample || []).map(item => ({
         "Teks": item.original_text,
@@ -112,36 +160,22 @@ function renderDataset(info = {}) {
         pct(trainingInfo.train_percentage) + ' / testing ' +
         pct(trainingInfo.test_percentage) + '.</div>'
       : "";
-    const datasetForm = trainingInfo
-      ? ""
-      : '<div id="datasetForm" class="stack">' +
-        '<p class="muted">Training akan membandingkan TF-IDF, Word2Vec, dan FastText. Semua metode diklasifikasikan dengan LinearSVC.</p>' +
-        '<div class="grid form-grid">' +
-        button("Mulai Training", "startTrainingBtn", "button") +
-        button("Ubah Dataset", "changeDatasetBtn", "button", "button-secondary") +
-        '</div></div>';
-    const changeButton = trainingInfo
-      ? '<div class="grid form-grid">' +
-        button("Ubah Dataset", "changeDatasetBtn", "button", "button-secondary") +
-        '</div>'
-      : "";
-    const body = summary + trainingStatus +
-      '<h3>Pratinjau Dataset</h3>' + previewNote + sampleTable +
-      datasetForm + changeButton +
-      '<div id="datasetResult" class="result-area"></div>';
-    return card("Dataset Diunggah", body,
-      trainingInfo
-        ? "Pratinjau dataset tetap tersedia setelah training selesai."
-        : "Periksa pratinjau, lalu mulai training dengan kolom yang dipilih otomatis.");
+    const actions = '<div class="grid form-grid">' +
+      (trainingInfo ? "" : button("Mulai Training", "startTrainingBtn", "button")) +
+      button("Hapus Dataset Ini", "changeDatasetBtn", "button", "button-secondary") +
+      '</div>';
+    selectedView = '<section class="stack"><div class="dataset-active"><span>Dataset terpilih</span><strong>' +
+      esc(currentDataset.filename) + '</strong><small>' + fmt(currentDataset.row_count) +
+      ' baris · ' + currentDataset.columns.length + ' kolom' +
+      (currentDataset.text_column ? ' · teks: ' + esc(currentDataset.text_column) : "") +
+      (currentDataset.label_column ? ' · label: ' + esc(currentDataset.label_column) : "") +
+      '</small></div><h3>Pratinjau Dataset</h3>' + previewNote + sampleTable +
+      trainingStatus + actions + '</section>';
   }
 
-  const body = '<div id="datasetForm" class="stack">' +
-    field("File dataset (.csv)", '<input type="file" id="datasetFile" accept=".csv,text/csv">') +
-    '<p class="muted">Unggah CSV terlebih dahulu. Kolom teks dan label spam/ham dipilih otomatis.</p>' +
-    button("Upload Dataset", "uploadDatasetBtn", "button") +
-    '</div><div id="datasetResult" class="result-area"></div>';
-  return card("Unggah Dataset", body,
-    "Setelah CSV diunggah, periksa data dan tentukan kolom untuk training.");
+  return card("Upload dan Pilih Dataset",
+    uploadForm + selector + selectedView,
+    "Unggah CSV, pilih dataset yang akan digunakan, periksa pratinjau, lalu mulai training.");
 }
 
 function renderPreprocessing() {
@@ -375,9 +409,11 @@ function renderPrediction(result) {
 }
 
 async function processDataset(upload) {
-  const file = upload ? document.querySelector("#datasetFile").files[0] : null;
-  if (upload && !file) {
-    showToast("Pilih file CSV terlebih dahulu.", "error");
+  const files = upload
+    ? Array.from(document.querySelector("#datasetFiles").files)
+    : [];
+  if (upload && !files.length) {
+    showToast("Pilih minimal satu file CSV terlebih dahulu.", "error");
     return;
   }
   if (!upload && !currentDataset?.dataset_id) {
@@ -392,26 +428,50 @@ async function processDataset(upload) {
   buttonElement.disabled = true;
   try {
     if (upload) {
-      showResult("#datasetResult", '<div class="loading">Mengunggah CSV dan membaca pratinjau dataset...</div>');
-      const preview = await api.previewDataset(file);
-      if (!preview.dataset_id || !Array.isArray(preview.columns) || !preview.columns.length) {
-        throw new Error("CSV berhasil diunggah, tetapi metadata kolom tidak tersedia.");
+      const newDatasets = [];
+      const uploadErrors = [];
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        showResult("#datasetResult", '<div class="loading">Mengunggah dataset ' +
+          (index + 1) + ' dari ' + files.length + ': ' + esc(file.name) + '...</div>');
+        try {
+          const preview = await api.previewDataset(file);
+          if (!preview.dataset_id || !Array.isArray(preview.columns) || !preview.columns.length) {
+            throw new Error("Metadata kolom tidak tersedia setelah upload.");
+          }
+          newDatasets.push({
+            dataset_id: preview.dataset_id,
+            filename: preview.filename || file.name,
+            row_count: preview.row_count,
+            columns: preview.columns,
+            preview_columns: preview.preview_columns,
+            preview_columns_truncated: preview.preview_columns_truncated,
+            raw_sample: preview.raw_sample,
+            text_column: preview.text_column || "",
+            label_column: preview.label_column || "",
+            label_distribution: preview.label_distribution,
+            processed_sample: preview.processed_sample
+          });
+        } catch (error) {
+          uploadErrors.push(file.name + ": " + error.message);
+        }
       }
-      saveCurrentDataset({
-        dataset_id: preview.dataset_id,
-        filename: preview.filename,
-        row_count: preview.row_count,
-        columns: preview.columns,
-        preview_columns: preview.preview_columns,
-        preview_columns_truncated: preview.preview_columns_truncated,
-        raw_sample: preview.raw_sample,
-        text_column: preview.text_column || "",
-        label_column: preview.label_column || "",
-        label_distribution: preview.label_distribution,
-        processed_sample: preview.processed_sample
-      });
-      pageView.innerHTML = renderDataset({});
-      showToast("Dataset berhasil diunggah. Kolom teks dan label dipilih otomatis.", "success");
+      if (newDatasets.length) {
+        saveUploadedDatasets([...uploadedDatasets, ...newDatasets]);
+        saveCurrentDataset(null);
+        await renderPage("dataset");
+        showResult("#datasetResult", '<div class="success-panel">' +
+          newDatasets.length + ' dataset berhasil diunggah. Pilih dataset dari daftar untuk melihat pratinjau.</div>' +
+          (uploadErrors.length
+            ? '<div class="error-panel"><b>Upload gagal:</b><br>' +
+              uploadErrors.map(esc).join("<br>") + '</div>'
+            : ""));
+        showToast(newDatasets.length + " dataset berhasil diunggah.", "success");
+      } else {
+        showResult("#datasetResult", '<div class="error-panel"><b>Dataset tidak berhasil diunggah.</b><br>' +
+          uploadErrors.map(esc).join("<br>") + '</div>');
+        showToast("Tidak ada dataset yang berhasil diunggah.", "error");
+      }
       return;
     }
 
@@ -532,7 +592,14 @@ pageView.addEventListener("submit", async event => {
 });
 
 pageView.addEventListener("change", event => {
-  if (event.target.id === "evaluationMethod") {
+  if (event.target.id === "datasetSelect") {
+    const selected = uploadedDatasets.find(
+      dataset => dataset.dataset_id === event.target.value
+    );
+    saveCurrentDataset(selected || null);
+    pageView.innerHTML = renderDataset(evaluationInfo);
+    return;
+  } else if (event.target.id === "evaluationMethod") {
     evaluationMethod = event.target.value;
   } else if (event.target.id === "evaluationExampleCategory") {
     evaluationExampleCategory = event.target.value;
@@ -560,10 +627,12 @@ pageView.addEventListener("click", async event => {
   changeButton.disabled = true;
   try {
     await api.resetDataset(currentDataset.dataset_id);
-    currentDataset = null;
-    sessionStorage.removeItem(DATASET_SESSION_KEY);
+    saveUploadedDatasets(uploadedDatasets.filter(
+      dataset => dataset.dataset_id !== currentDataset.dataset_id
+    ));
+    saveCurrentDataset(null);
     await renderPage("dataset");
-    showToast("Dataset dan model direset. Silakan pilih dataset baru.", "success");
+    showToast("Dataset terpilih dan model dihapus. Pilih dataset lain atau upload baru.", "success");
   } catch (error) {
     changeButton.disabled = false;
     showToast(error.message, "error");

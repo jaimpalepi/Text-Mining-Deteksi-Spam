@@ -8,7 +8,11 @@ from werkzeug.utils import secure_filename
 from text_mining import TextMiningService
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+LEGACY_UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
+APP_DATA_DIR = os.environ.get("LOCALAPPDATA") or os.path.join(
+    os.path.expanduser("~"), ".textguard"
+)
+UPLOAD_DIR = os.path.join(APP_DATA_DIR, "TextGuard", "uploads")
 MODEL_DIR = os.path.join(BASE_DIR, "models")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
@@ -23,7 +27,12 @@ service = TextMiningService(model_dir=MODEL_DIR)
 def _dataset_path(dataset_id):
     if not re.fullmatch(r"[a-f0-9]{32}", dataset_id or ""):
         return None
-    return os.path.join(UPLOAD_DIR, f"{dataset_id}.csv")
+    filename = f"{dataset_id}.csv"
+    path = os.path.join(UPLOAD_DIR, filename)
+    if os.path.isfile(path):
+        return path
+    legacy_path = os.path.join(LEGACY_UPLOAD_DIR, filename)
+    return legacy_path if os.path.isfile(legacy_path) else path
 
 
 def _infer_dataset_columns(df):

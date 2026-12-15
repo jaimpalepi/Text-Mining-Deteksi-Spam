@@ -39,17 +39,17 @@ Lalu buka `http://127.0.0.1:5500/index.html`.
 
 ## Alur penggunaan
 
-1. **Dataset:** klik **Upload Dataset** untuk mengunggah CSV. Setelah nama file dan pratinjau baris data tampil, pilih kolom teks serta kolom label dari daftar kolom, lalu klik **Mulai Training**.
+1. **Dataset:** pilih satu atau beberapa CSV lalu klik **Upload Dataset**. Setelah berhasil diunggah, pilih dataset yang ingin digunakan dari daftar. Pratinjau data dan kolom terpilih otomatis akan tampil; klik **Mulai Training** untuk memulai proses.
 2. **Preprocessing:** lihat hingga 8 contoh teks awal dan hasil preprocessing.
 3. **Training Model:** lihat dataset yang digunakan, proporsi data pelatihan/pengujian, serta status training. Training dimulai dari tombol **Mulai Training** di halaman Dataset. Random state 42 dipakai agar pembagian konsisten.
 4. **Evaluasi Model:** lihat Accuracy, Precision, Recall, F1-score, dan confusion matrix. Di bawahnya tersedia hingga 50 contoh per kategori prediksi, beserta kata/frasa yang paling mendukung prediksi menurut model.
 5. **Deteksi Spam:** masukkan satu pesan atau beberapa pesan (satu pesan per baris) untuk mendapat prediksi.
 
-Pada CSV dengan banyak kolom, pratinjau membatasi jumlah kolom yang ditampilkan agar halaman tetap responsif; semua kolom tetap tersedia untuk dipilih.
+Pada CSV dengan banyak kolom, pratinjau membatasi jumlah kolom yang ditampilkan agar halaman tetap responsif. Daftar dataset yang diunggah disimpan di sesi tab browser; setiap CSV disimpan di `%LOCALAPPDATA%\TextGuard\uploads`, di luar workspace agar perubahan file tidak memicu Live Server memuat ulang halaman.
 
 Untuk evaluasi, metrik dihitung dari seluruh data uji; contoh yang ditampilkan dibatasi agar halaman tetap mudah digunakan. Kata/frasa alasan adalah sinyal yang dipelajari model, bukan penjelasan sebab-akibat yang pasti.
 
-Ukuran maksimum upload adalah **64 MiB**. Dataset bawaan berukuran sekitar **55 MiB**. ID dataset dan sampel preprocessing disimpan pada sesi tab browser; unggahan CSV tersimpan di `Backend\uploads`. Tombol **Ubah Dataset** menghapus dataset aktif, model, dan hasil evaluasi sebelum kembali ke form upload.
+Ukuran maksimum upload adalah **64 MiB**. Dataset bawaan berukuran sekitar **55 MiB**. ID dataset dan sampel preprocessing disimpan pada sesi tab browser. Tombol **Hapus Dataset Ini** menghapus dataset terpilih dan mereset model/evaluasi; dataset lain dalam daftar tetap tersedia.
 
 ## Jika terjadi masalah
 

@@ -18,6 +18,13 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
         self.client = backend.app.test_client()
         self.dataset_id = None
 
+    def test_upload_storage_is_outside_live_server_workspace(self):
+        try:
+            common_path = os.path.commonpath([backend.BASE_DIR, backend.UPLOAD_DIR])
+        except ValueError:
+            common_path = None
+        self.assertNotEqual(common_path, backend.BASE_DIR)
+
     def tearDown(self):
         backend.service = self.original_service
         if self.dataset_id:
