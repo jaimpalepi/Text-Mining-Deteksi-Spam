@@ -67,13 +67,19 @@ def _infer_dataset_columns(df):
         average_length = df[column].dropna().astype(str).str.len().mean()
         average_length = float(average_length) if pd.notna(average_length) else 0
         score = min(average_length, 200) / 10
-        if name in {"text", "message", "content", "body", "emailtext"}:
+        if name in {
+            "text", "message", "content", "body", "emailtext",
+            "pesan", "isipesan", "teks", "email"
+        }:
             score += 120
         if name in {"email", "emailcontent", "message_text", "messagetext"}:
             score += 110
         if "text" in name:
             score += 100
-        if "message" in name or "content" in name or "body" in name:
+        if (
+            "message" in name or "content" in name or "body" in name
+            or "pesan" in name or "teks" in name
+        ):
             score += 80
         if "subject" in name:
             score += 50

@@ -206,6 +206,25 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
         self.assertIn("Class", selected["preview_columns"])
         self.assertEqual(len(selected["raw_sample"][0]), 14)
 
+    def test_indonesian_dataset_columns_are_inferred(self):
+        csv_file = io.BytesIO(
+            "Kategori,Pesan\n"
+            '"spam","promo hadiah gratis segera klaim sekarang"\n'
+            '"ham","rapat tim dijadwalkan besok pagi"\n'.encode("utf-8")
+        )
+
+        upload_response = self.client.post(
+            "/api/dataset/preview",
+            data={"file": (csv_file, "email_spam_indo.csv")},
+            content_type="multipart/form-data",
+        )
+
+        self.assertEqual(upload_response.status_code, 200)
+        upload = upload_response.get_json()
+        self.dataset_id = upload["dataset_id"]
+        self.assertEqual(upload["text_column"], "Pesan")
+        self.assertEqual(upload["label_column"], "Kategori")
+
 
 if __name__ == "__main__":
     unittest.main()
