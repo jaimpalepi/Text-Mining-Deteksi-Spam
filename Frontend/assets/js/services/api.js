@@ -40,6 +40,7 @@ export const api = {
     f.append("dataset_id", datasetId);
     f.append("text_column", textColumn);
     f.append("label_column", labelColumn);
+    f.append("feature_method", "all");
     f.append("test_size", "0.2");
     f.append("random_state", "42");
     return request("/api/train", { method: "POST", body: f }, 600000);

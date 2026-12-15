@@ -4,6 +4,8 @@ import tempfile
 import unittest
 
 import app as backend
+import numpy as np
+import pandas as pd
 from text_mining import TextMiningService
 
 
@@ -24,6 +26,37 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
                 os.remove(path)
         self.model_dir.cleanup()
 
+    def test_evaluation_samples_prioritize_random_incorrect_examples(self):
+        backend.service.feature_method = "word2vec"
+        original_texts = pd.Series(
+            ["ham one", "ham two", "spam one", "spam two"],
+            index=[10, 11, 12, 13]
+        )
+        X_test = pd.Series(["ham one", "ham two", "spam one", "spam two"],
+                           index=[10, 11, 12, 13])
+        y_test = pd.Series(["ham", "ham", "spam", "spam"],
+                           index=[10, 11, 12, 13])
+        predictions = np.array(["spam", "spam", "spam", "spam"])
+
+        examples = backend.service._build_evaluation_samples(
+            original_texts, X_test, y_test, predictions,
+            np.zeros((4, 100), dtype=np.float32),
+            limit=3,
+            random_state=42
+        )
+
+        spam_examples = examples["spam"]
+        self.assertEqual(len(spam_examples), 3)
+        self.assertEqual(
+            sum(not item["correct"] for item in spam_examples),
+            2
+        )
+        self.assertTrue(all(
+            item["actual_label"] == "ham"
+            for item in spam_examples
+            if not item["correct"]
+        ))
+
     def test_upload_training_and_evaluation_examples(self):
         rows = ["Message,Spam/Ham"]
         rows.extend(
@@ -34,6 +67,12 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
             f'"The team meeting is scheduled for project discussion number {index}","ham"'
             for index in range(20)
         )
+        rows.extend([
+            '"!!!","spam"',
+            '"???","spam"',
+            '"---","ham"',
+            '"...","ham"',
+        ])
         csv_file = io.BytesIO("\n".join(rows).encode("utf-8"))
 
         preview_response = self.client.post(
@@ -48,7 +87,9 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
         self.dataset_id = preview["dataset_id"]
         self.assertIn("Message", preview["columns"])
         self.assertTrue(preview["raw_sample"])
-        self.assertEqual(preview["processed_sample"], [])
+        self.assertEqual(preview["text_column"], "Message")
+        self.assertEqual(preview["label_column"], "Spam/Ham")
+        self.assertEqual(len(preview["processed_sample"]), 8)
 
         invalid_columns = self.client.post(
             "/api/dataset/preview",
@@ -84,21 +125,39 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
                 "label_column": "Spam/Ham",
                 "test_size": "0.2",
                 "random_state": "42",
+                "feature_method": "all",
             },
         )
         self.assertEqual(training_response.status_code, 200)
         training = training_response.get_json()
+        self.assertEqual(training["training_info"]["total_data"], 40)
+        self.assertEqual(training["training_info"]["removed_data"], 4)
+        self.assertEqual(training["training_info"]["train_data"], 32)
+        self.assertEqual(training["training_info"]["test_data"], 8)
         self.assertEqual(training["training_info"]["train_percentage"], 0.8)
         self.assertEqual(training["training_info"]["test_percentage"], 0.2)
+        self.assertEqual(
+            set(training["comparison"]),
+            {"tfidf", "word2vec", "fasttext"}
+        )
 
         examples = training["evaluation_samples"]
         self.assertLessEqual(len(examples["spam"]), 50)
         self.assertLessEqual(len(examples["ham"]), 50)
         self.assertTrue(all(item["reason"] for group in examples.values() for item in group))
-        self.assertTrue(any(item["reason_terms"] for group in examples.values() for item in group))
+        tfidf_examples = training["comparison"]["tfidf"]["evaluation_samples"]
+        self.assertTrue(any(
+            item["reason_terms"]
+            for group in tfidf_examples.values()
+            for item in group
+        ))
 
         model_info = self.client.get("/api/model/info").get_json()
         self.assertEqual(model_info["evaluation_samples"], examples)
+        self.assertEqual(
+            set(model_info["comparison_results"]),
+            {"tfidf", "word2vec", "fasttext"}
+        )
 
         reset_response = self.client.post(
             "/api/dataset/reset",
@@ -127,6 +186,8 @@ class DatasetTrainingWorkflowTest(unittest.TestCase):
         upload = upload_response.get_json()
         self.dataset_id = upload["dataset_id"]
         self.assertEqual(len(upload["columns"]), 22)
+        self.assertEqual(upload["text_column"], "Message")
+        self.assertEqual(upload["label_column"], "Class")
         self.assertTrue(upload["preview_columns_truncated"])
         self.assertEqual(len(upload["raw_sample"][0]), 12)
 

@@ -1,11 +1,13 @@
 import os
 import re
 import string
+import json
 import joblib
 import numpy as np
 import pandas as pd
 from collections import Counter
 from functools import lru_cache
+from gensim.models import FastText, Word2Vec
 from nltk.corpus import stopwords
 from nltk.tokenize import RegexpTokenizer
 from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
@@ -18,6 +20,12 @@ from sklearn.model_selection import train_test_split
 from sklearn.svm import LinearSVC
 
 TOKENIZER = RegexpTokenizer(r"[a-zA-ZÀ-ÿ0-9]+")
+FEATURE_METHODS = ("tfidf", "word2vec", "fasttext")
+FEATURE_METHOD_NAMES = {
+    "tfidf": "TF-IDF (unigram + bigram)",
+    "word2vec": "Word2Vec (rata-rata vektor)",
+    "fasttext": "FastText (rata-rata vektor subword)"
+}
 
 
 class TextMiningService:
@@ -25,6 +33,7 @@ class TextMiningService:
         self.model_dir = model_dir
         os.makedirs(model_dir, exist_ok=True)
         self.model_path = os.path.join(model_dir, "spam_model.joblib")
+        self.comparison_path = os.path.join(model_dir, "comparison_results.json")
         self.stemmer = StemmerFactory().create_stemmer()
         try:
             self.stop_words = set(stopwords.words("indonesian"))
@@ -36,11 +45,16 @@ class TextMiningService:
             "nih", "sih", "nya", "kok", "deh", "dong"
         })
         self.vectorizer = None
+        self.embedding_model = None
         self.classifier = None
         self.metrics = None
         self.training_info = None
         self.evaluation_samples = None
         self.use_stemming = True
+        self.feature_method = "tfidf"
+        self.embedding_model_name = None
+        self.comparison_results = {}
+        self._load_comparison()
         self._load_model()
 
     def preprocess(self, text, use_stemming=None):
@@ -83,7 +97,29 @@ class TextMiningService:
         return mapping.get(label, label)
 
     def train(self, df, text_column="text", label_column="label",
-              test_size=0.2, random_state=42, dataset_id=None):
+              test_size=0.2, random_state=42, dataset_id=None,
+              feature_method="tfidf"):
+        if feature_method == "all":
+            return self.train_comparison(
+                df, text_column=text_column, label_column=label_column,
+                test_size=test_size, random_state=random_state,
+                dataset_id=dataset_id
+            )
+        if feature_method not in FEATURE_METHODS:
+            raise ValueError(
+                "Metode fitur tidak dikenal. Gunakan tfidf, word2vec, atau fasttext."
+            )
+        result = self._train_single(
+            df, text_column=text_column, label_column=label_column,
+            test_size=test_size, random_state=random_state,
+            dataset_id=dataset_id, feature_method=feature_method
+        )
+        self._record_comparison(feature_method, result)
+        return result
+
+    def _train_single(self, df, text_column="text", label_column="label",
+                      test_size=0.2, random_state=42, dataset_id=None,
+                      feature_method="tfidf"):
         if text_column not in df.columns or label_column not in df.columns:
             raise ValueError(
                 f"Kolom tidak ditemukan. Kolom CSV tersedia: {', '.join(map(str, df.columns))}"
@@ -113,20 +149,21 @@ class TextMiningService:
         if y.value_counts().min() < 2:
             raise ValueError("Data setelah preprocessing tidak cukup untuk kedua kelas.")
 
+        processed_data_count = len(X)
         X_train, X_test, y_train, y_test = train_test_split(
             X, y, test_size=test_size, random_state=random_state, stratify=y
         )
-        self.vectorizer = TfidfVectorizer(
-            ngram_range=(1, 2), max_features=10000, sublinear_tf=True
+        self.feature_method = feature_method
+        X_train_vec, X_test_vec = self._fit_feature_extractor(
+            feature_method, X_train, X_test, random_state
         )
-        X_train_vec = self.vectorizer.fit_transform(X_train)
-        X_test_vec = self.vectorizer.transform(X_test)
 
         self.classifier = LinearSVC(class_weight="balanced", random_state=random_state)
         self.classifier.fit(X_train_vec, y_train)
         predictions = self.classifier.predict(X_test_vec)
         self.evaluation_samples = self._build_evaluation_samples(
-            data[text_column], X_test, y_test, predictions, X_test_vec
+            data[text_column], X_test, y_test, predictions, X_test_vec,
+            random_state=random_state
         )
 
         labels = ["ham", "spam"]
@@ -145,11 +182,12 @@ class TextMiningService:
             )
         }
         self.training_info = {
-            "total_data": int(len(data)),
+            "total_data": int(processed_data_count),
             "train_data": int(len(X_train)),
             "test_data": int(len(X_test)),
-            "train_percentage": round(len(X_train) / len(data), 4),
-            "test_percentage": round(len(X_test) / len(data), 4),
+            "train_percentage": round(len(X_train) / processed_data_count, 4),
+            "test_percentage": round(len(X_test) / processed_data_count, 4),
+            "removed_data": int(len(data) - processed_data_count),
             "dataset_id": dataset_id,
             "class_distribution": {
                 str(k): int(v) for k, v in y.value_counts().items()
@@ -157,61 +195,229 @@ class TextMiningService:
             "text_column": text_column,
             "label_column": label_column,
             "algorithm": "LinearSVC",
-            "vectorizer": "TF-IDF (unigram + bigram)",
+            "feature_method": feature_method,
+            "vectorizer": FEATURE_METHOD_NAMES[feature_method],
             "stemming": "Sastrawi" if self.use_stemming else "skipped for English-dominant data"
         }
-        joblib.dump({
+        artifact = {
             "vectorizer": self.vectorizer,
+            "embedding_model": self.embedding_model,
             "classifier": self.classifier,
             "metrics": self.metrics,
             "training_info": self.training_info,
             "evaluation_samples": self.evaluation_samples,
-            "use_stemming": self.use_stemming
-        }, self.model_path)
+            "use_stemming": self.use_stemming,
+            "feature_method": feature_method,
+            "embedding_model_name": self.embedding_model_name
+        }
+        temporary_path = self.model_path + ".tmp"
+        joblib.dump(artifact, temporary_path, compress=3)
+        os.replace(temporary_path, self.model_path)
         return {"message": "Training berhasil.", "metrics": self.metrics,
                 "training_info": self.training_info,
                 "evaluation_samples": self.evaluation_samples}
 
-    def _build_evaluation_samples(self, original_texts, X_test, y_test, predictions, vectors, limit=50):
+    def _fit_feature_extractor(self, feature_method, X_train, X_test,
+                               random_state):
+        self.embedding_model = None
+        self.embedding_model_name = None
+        self.vectorizer = None
+
+        if feature_method == "tfidf":
+            self.vectorizer = TfidfVectorizer(
+                ngram_range=(1, 2), max_features=10000, sublinear_tf=True
+            )
+            return (
+                self.vectorizer.fit_transform(X_train),
+                self.vectorizer.transform(X_test)
+            )
+
+        sentences = [text.split() for text in X_train]
+        if feature_method == "word2vec":
+            self.embedding_model = Word2Vec(
+                sentences=sentences, vector_size=100, window=5,
+                min_count=1,
+                workers=max(1, min(4, os.cpu_count() or 1)),
+                sg=0, seed=random_state,
+                epochs=20
+            )
+            self.embedding_model_name = "word2vec-dataset"
+        elif feature_method == "fasttext":
+            self.embedding_model = FastText(
+                sentences=sentences, vector_size=100, window=5,
+                min_count=1,
+                workers=max(1, min(4, os.cpu_count() or 1)),
+                sg=1, seed=random_state,
+                epochs=20
+            )
+            self.embedding_model_name = "fasttext-dataset"
+        else:
+            raise ValueError("Metode fitur tidak dikenal.")
+
+        return (
+            self._document_vectors(X_train, self.embedding_model),
+            self._document_vectors(X_test, self.embedding_model)
+        )
+
+    @staticmethod
+    def _document_vectors(texts, model):
+        vectors = []
+        for text in texts:
+            token_vectors = [
+                model.wv[token] for token in str(text).split()
+                if token in model.wv
+            ]
+            if token_vectors:
+                vectors.append(np.mean(token_vectors, axis=0))
+            else:
+                vectors.append(np.zeros(model.vector_size, dtype=np.float32))
+        return np.asarray(vectors, dtype=np.float32)
+
+    def train_comparison(self, df, text_column="text", label_column="label",
+                         test_size=0.2, random_state=42, dataset_id=None):
+        results = {}
+        errors = {}
+        for feature_method in FEATURE_METHODS:
+            try:
+                result = self._train_single(
+                    df, text_column=text_column, label_column=label_column,
+                    test_size=test_size, random_state=random_state,
+                    dataset_id=dataset_id, feature_method=feature_method
+                )
+                results[feature_method] = {
+                    "metrics": result["metrics"],
+                    "training_info": result["training_info"],
+                    "evaluation_samples": result["evaluation_samples"]
+                }
+            except Exception as exc:
+                errors[feature_method] = str(exc)
+                self._load_model()
+
+        if not results:
+            raise RuntimeError(
+                "Semua metode gagal dijalankan: " +
+                "; ".join(f"{key}: {value}" for key, value in errors.items())
+            )
+
+        self.comparison_results = {
+            **self.comparison_results,
+            **results
+        }
+        self._save_comparison()
+        return {
+            "message": "Perbandingan metode selesai.",
+            "comparison": results,
+            "comparison_errors": errors,
+            "metrics": self.metrics,
+            "training_info": self.training_info,
+            "evaluation_samples": self.evaluation_samples
+        }
+
+    def _record_comparison(self, feature_method, result):
+        self.comparison_results[feature_method] = {
+            "metrics": result["metrics"],
+            "training_info": result["training_info"],
+            "evaluation_samples": result["evaluation_samples"]
+        }
+        self._save_comparison()
+
+    def _save_comparison(self):
+        temporary_path = self.comparison_path + ".tmp"
+        with open(temporary_path, "w", encoding="utf-8") as file:
+            json.dump(self.comparison_results, file, ensure_ascii=False, indent=2)
+        os.replace(temporary_path, self.comparison_path)
+
+    def _load_comparison(self):
+        if not os.path.exists(self.comparison_path):
+            return
+        try:
+            with open(self.comparison_path, encoding="utf-8") as file:
+                loaded = json.load(file)
+            if isinstance(loaded, dict):
+                self.comparison_results = loaded
+        except (OSError, json.JSONDecodeError) as exc:
+            raise RuntimeError(
+                f"File perbandingan model tidak dapat dibaca: {exc}"
+            ) from exc
+
+    def _build_evaluation_samples(self, original_texts, X_test, y_test,
+                                  predictions, vectors, limit=50,
+                                  random_state=42):
         examples = {"spam": [], "ham": []}
-        feature_names = self.vectorizer.get_feature_names_out()
-        coefficients = self.classifier.coef_[0]
-        positive_label = str(self.classifier.classes_[1])
+        candidates = {"spam": [], "ham": []}
+        feature_names = None
+        coefficients = None
+        positive_label = None
+        if self.feature_method == "tfidf":
+            feature_names = self.vectorizer.get_feature_names_out()
+            coefficients = self.classifier.coef_[0]
+            positive_label = str(self.classifier.classes_[1])
 
         for row_number, (index, actual, prediction) in enumerate(
             zip(X_test.index, y_test, predictions)
         ):
             prediction = str(prediction)
             category = "spam" if prediction == "spam" else "ham"
-            if len(examples[category]) >= limit:
-                continue
-
-            vector = vectors.getrow(row_number)
-            contributions = vector.data * coefficients[vector.indices]
-            direction = 1 if prediction == positive_label else -1
-            supportive = [
-                (int(feature_index), float(contribution * direction))
-                for feature_index, contribution in zip(vector.indices, contributions)
-                if contribution * direction > 0
-            ]
-            supportive.sort(key=lambda item: item[1], reverse=True)
-            terms = [str(feature_names[index]) for index, _ in supportive[:3]]
-            if terms:
-                reason = "Kata/frasa " + ", ".join(f'"{term}"' for term in terms)
-                reason += " menjadi sinyal " + ("spam." if category == "spam" else "tidak spam.")
-            else:
-                reason = "Tidak ada kata/frasa kuat yang cocok; pola keseluruhan teks mendukung kategori ini menurut model."
-
-            text = str(original_texts.loc[index])
-            examples[category].append({
-                "text": text[:500],
-                "text_truncated": len(text) > 500,
-                "actual_label": str(actual),
-                "predicted_label": prediction,
-                "correct": str(actual) == prediction,
-                "reason_terms": terms,
-                "reason": reason
+            candidates[category].append({
+                "row_number": row_number,
+                "index": index,
+                "actual": str(actual),
+                "prediction": prediction
             })
+
+        rng = np.random.default_rng(random_state)
+        for category, category_candidates in candidates.items():
+            incorrect = [
+                item for item in category_candidates
+                if item["actual"] != item["prediction"]
+            ]
+            correct = [
+                item for item in category_candidates
+                if item["actual"] == item["prediction"]
+            ]
+            rng.shuffle(incorrect)
+            rng.shuffle(correct)
+            selected = (incorrect + correct)[:limit]
+
+            for item in selected:
+                row_number = item["row_number"]
+                index = item["index"]
+                actual = item["actual"]
+                prediction = item["prediction"]
+                terms = []
+                if self.feature_method == "tfidf":
+                    vector = vectors.getrow(row_number)
+                    contributions = vector.data * coefficients[vector.indices]
+                    direction = 1 if prediction == positive_label else -1
+                    supportive = [
+                        (int(feature_index), float(contribution * direction))
+                        for feature_index, contribution in zip(vector.indices, contributions)
+                        if contribution * direction > 0
+                    ]
+                    supportive.sort(key=lambda item: item[1], reverse=True)
+                    terms = [str(feature_names[index]) for index, _ in supportive[:3]]
+                    if terms:
+                        reason = "Kata/frasa " + ", ".join(f'"{term}"' for term in terms)
+                        reason += " menjadi sinyal " + ("spam." if category == "spam" else "tidak spam.")
+                    else:
+                        reason = "Tidak ada kata/frasa kuat yang cocok; pola keseluruhan teks mendukung kategori ini menurut model."
+                else:
+                    reason = (
+                        "Prediksi ditentukan oleh representasi "
+                        + FEATURE_METHOD_NAMES[self.feature_method]
+                        + " yang dipelajari LinearSVC."
+                    )
+
+                text = str(original_texts.loc[index])
+                examples[category].append({
+                    "text": text[:500],
+                    "text_truncated": len(text) > 500,
+                    "actual_label": str(actual),
+                    "predicted_label": prediction,
+                    "correct": str(actual) == prediction,
+                    "reason_terms": terms,
+                    "reason": reason
+                })
 
         return examples
 
@@ -219,30 +425,50 @@ class TextMiningService:
         if os.path.exists(self.model_path):
             artifact = joblib.load(self.model_path)
             self.vectorizer = artifact["vectorizer"]
+            self.embedding_model = artifact.get("embedding_model")
             self.classifier = artifact["classifier"]
             self.metrics = artifact.get("metrics")
             self.training_info = artifact.get("training_info")
             self.evaluation_samples = artifact.get("evaluation_samples")
             self.use_stemming = artifact.get("use_stemming", True)
+            self.feature_method = artifact.get("feature_method", "tfidf")
+            self.embedding_model_name = artifact.get("embedding_model_name")
 
     def reset(self):
         if os.path.exists(self.model_path):
             os.remove(self.model_path)
+        if os.path.exists(self.comparison_path):
+            os.remove(self.comparison_path)
         self.vectorizer = None
+        self.embedding_model = None
         self.classifier = None
         self.metrics = None
         self.training_info = None
         self.evaluation_samples = None
         self.use_stemming = True
+        self.feature_method = "tfidf"
+        self.embedding_model_name = None
+        self.comparison_results = {}
 
     def _ensure_model(self):
-        if self.vectorizer is None or self.classifier is None:
+        if self.classifier is None:
             raise RuntimeError("Model belum tersedia. Lakukan training melalui POST /api/train terlebih dahulu.")
+        if self.feature_method == "tfidf" and self.vectorizer is None:
+            raise RuntimeError("TF-IDF belum tersedia. Lakukan training model terlebih dahulu.")
+        if self.feature_method in ("word2vec", "fasttext") and self.embedding_model is None:
+            raise RuntimeError("Embedding belum tersedia. Lakukan training model terlebih dahulu.")
+
+    def _transform_texts(self, texts):
+        if self.feature_method == "tfidf":
+            return self.vectorizer.transform(texts)
+        if self.feature_method in ("word2vec", "fasttext"):
+            return self._document_vectors(texts, self.embedding_model)
+        raise RuntimeError("Metode fitur model tidak dikenali.")
 
     def predict(self, text):
         self._ensure_model()
         processed = self.preprocess(text)
-        vector = self.vectorizer.transform([processed])
+        vector = self._transform_texts([processed])
         label = str(self.classifier.predict(vector)[0])
         decision = float(self.classifier.decision_function(vector)[0])
         return {
@@ -256,7 +482,7 @@ class TextMiningService:
     def predict_batch(self, texts):
         self._ensure_model()
         processed = [self.preprocess(t) for t in texts]
-        vectors = self.vectorizer.transform(processed)
+        vectors = self._transform_texts(processed)
         labels = self.classifier.predict(vectors)
         scores = self.classifier.decision_function(vectors)
         return [
@@ -307,5 +533,6 @@ class TextMiningService:
             "trained": self.classifier is not None,
             "training_info": self.training_info,
             "metrics": self.metrics,
-            "evaluation_samples": self.evaluation_samples
+            "evaluation_samples": self.evaluation_samples,
+            "comparison_results": self.comparison_results
         }

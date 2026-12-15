@@ -26,11 +26,75 @@ def _dataset_path(dataset_id):
     return os.path.join(UPLOAD_DIR, f"{dataset_id}.csv")
 
 
+def _infer_dataset_columns(df):
+    columns = [str(column) for column in df.columns]
+    normalized_names = {
+        column: re.sub(r"[^a-z0-9]+", "", column.lower())
+        for column in columns
+    }
+    label_values = {"spam", "ham", "0", "1", "yes", "no", "true", "false"}
+    label_scores = {}
+    for column in columns:
+        name = normalized_names[column]
+        values = {
+            str(value).strip().lower()
+            for value in df[column].dropna().head(1000)
+        }
+        score = 0
+        if name in {"label", "class", "target", "category", "type"}:
+            score += 100
+        if "label" in name:
+            score += 80
+        if "spam" in name or "ham" in name:
+            score += 100
+        if values and len(values) <= 10 and values <= label_values:
+            score += 60
+        if values & {"spam", "ham"}:
+            score += 100
+        label_scores[column] = score
+
+    label_column = max(columns, key=lambda column: label_scores[column])
+    if label_scores[label_column] < 100:
+        raise ValueError(
+            "Kolom label spam/ham tidak dapat ditentukan secara otomatis."
+        )
+
+    text_scores = {}
+    for column in columns:
+        if column == label_column:
+            continue
+        name = normalized_names[column]
+        average_length = df[column].dropna().astype(str).str.len().mean()
+        average_length = float(average_length) if pd.notna(average_length) else 0
+        score = min(average_length, 200) / 10
+        if name in {"text", "message", "content", "body", "emailtext"}:
+            score += 120
+        if name in {"email", "emailcontent", "message_text", "messagetext"}:
+            score += 110
+        if "text" in name:
+            score += 100
+        if "message" in name or "content" in name or "body" in name:
+            score += 80
+        if "subject" in name:
+            score += 50
+        text_scores[column] = score
+
+    text_column = max(text_scores, key=lambda column: text_scores[column])
+    if text_scores[text_column] < 70:
+        raise ValueError(
+            "Kolom teks tidak dapat ditentukan secara otomatis."
+        )
+    return text_column, label_column
+
+
 def _dataset_preview(path, filename, dataset_id, text_column=None, label_column=None):
     df = pd.read_csv(path, nrows=100000)
     columns = [str(column) for column in df.columns]
     processed_sample = []
     distribution = {}
+    auto_inferred = not text_column and not label_column
+    if not text_column and not label_column:
+        text_column, label_column = _infer_dataset_columns(df)
     if text_column or label_column:
         if not text_column or not label_column:
             raise ValueError("Pilih kolom teks dan kolom label.")
@@ -60,9 +124,10 @@ def _dataset_preview(path, filename, dataset_id, text_column=None, label_column=
             })
 
     preview_columns = list(df.columns[:12])
-    for selected_column in (text_column, label_column):
-        if selected_column and selected_column in df.columns and selected_column not in preview_columns:
-            preview_columns.append(selected_column)
+    if not auto_inferred:
+        for selected_column in (text_column, label_column):
+            if selected_column and selected_column in df.columns and selected_column not in preview_columns:
+                preview_columns.append(selected_column)
 
     def preview_value(value):
         text = str(value)
@@ -175,6 +240,7 @@ def train():
 
     text_column = request.form.get("text_column", "text")
     label_column = request.form.get("label_column", "label")
+    feature_method = request.form.get("feature_method", "all")
 
     try:
         df = pd.read_csv(path)
@@ -185,6 +251,7 @@ def train():
             test_size=float(request.form.get("test_size", 0.2)),
             random_state=int(request.form.get("random_state", 42)),
             dataset_id=dataset_id,
+            feature_method=feature_method,
         )
         return jsonify(result)
     except ValueError as exc:

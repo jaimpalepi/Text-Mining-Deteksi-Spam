@@ -1,4 +1,4 @@
-import { api } from "./services/api.js?v=dataset-preview-v2";
+import { api } from "./services/api.js?v=correct-only-categories-v1";
 import { showToast } from "./components/toast.js";
 
 const pageInfo = {
@@ -8,6 +8,12 @@ const pageInfo = {
   evaluation: ["Evaluasi Model", "Tinjau metrik dan contoh alasan prediksi model."],
   detection: ["Deteksi Spam", "Periksa pesan menggunakan model yang sudah dilatih."]
 };
+const FEATURE_METHOD_LABELS = {
+  tfidf: "TF-IDF + LinearSVC",
+  word2vec: "Word2Vec + LinearSVC",
+  fasttext: "FastText + LinearSVC"
+};
+const FEATURE_METHOD_ORDER = ["tfidf", "word2vec", "fasttext"];
 const pageView = document.querySelector("#pageView");
 const DATASET_SESSION_KEY = "textguard-current-dataset";
 const esc = value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -17,6 +23,9 @@ const fmt = value => Number(value ?? 0).toLocaleString("id-ID");
 const pct = value => `${(Number(value || 0) * 100).toFixed(2)}%`;
 let currentDataset = readCurrentDataset();
 let activePage = "dataset";
+let evaluationInfo = {};
+let evaluationMethod = "";
+let evaluationExampleCategory = "incorrect";
 
 function readCurrentDataset() {
   try {
@@ -50,15 +59,6 @@ function button(label, id, type = "submit", style = "button-primary") {
     esc(label) + '</button>';
 }
 
-function columnOptions(columns, selected) {
-  const placeholder = '<option value="" disabled' + (!selected ? " selected" : "") +
-    '>Pilih kolom</option>';
-  return placeholder + columns.map(column =>
-    '<option value="' + esc(column) + '"' + (column === selected ? " selected" : "") + '>' +
-    esc(column) + '</option>'
-  ).join("");
-}
-
 function resultTable(rows) {
   if (!rows.length) return '<div class="empty-state">Tidak ada data untuk ditampilkan.</div>';
   const headers = Object.keys(rows[0]).map(key => '<th>' + esc(key) + '</th>').join("");
@@ -77,19 +77,6 @@ function renderDataset(info = {}) {
     const summary = '<div class="dataset-active"><span>Dataset yang diunggah</span><strong>' +
       esc(currentDataset.filename) + '</strong><small>' + fmt(currentDataset.row_count) +
       ' baris · ' + currentDataset.columns.length + ' kolom</small></div>';
-    if (trainingInfo) {
-      const body = summary +
-        '<div class="success-panel"><b>Dataset dan model siap digunakan.</b><br>' +
-        fmt(trainingInfo.total_data) + ' data valid · pembagian training ' +
-        pct(trainingInfo.train_percentage) + ' / testing ' +
-        pct(trainingInfo.test_percentage) + '.</div>' +
-        '<div class="grid form-grid">' +
-        button("Ubah Dataset", "changeDatasetBtn", "button", "button-secondary") +
-        '</div>';
-      return card("Dataset Aktif", body,
-        "Ubah Dataset akan menghapus pilihan aktif dan model/evaluasi saat ini sebelum memulai kembali.");
-    }
-
     const rawSample = currentDataset.raw_sample ||
       (currentDataset.processed_sample || []).map(item => ({
         "Teks": item.original_text,
@@ -119,25 +106,38 @@ function renderDataset(info = {}) {
       ? '<p class="muted">Pratinjau menampilkan ' + fmt(displayedColumns.length) +
         ' dari ' + fmt(currentDataset.columns.length) + ' kolom agar tetap ringan.</p>'
       : "";
-    const body = summary +
+    const trainingStatus = trainingInfo
+      ? '<div class="success-panel"><b>Dataset dan model siap digunakan.</b><br>' +
+        fmt(trainingInfo.total_data) + ' data valid · pembagian training ' +
+        pct(trainingInfo.train_percentage) + ' / testing ' +
+        pct(trainingInfo.test_percentage) + '.</div>'
+      : "";
+    const datasetForm = trainingInfo
+      ? ""
+      : '<div id="datasetForm" class="stack">' +
+        '<p class="muted">Training akan membandingkan TF-IDF, Word2Vec, dan FastText. Semua metode diklasifikasikan dengan LinearSVC.</p>' +
+        '<div class="grid form-grid">' +
+        button("Mulai Training", "startTrainingBtn", "button") +
+        button("Ubah Dataset", "changeDatasetBtn", "button", "button-secondary") +
+        '</div></div>';
+    const changeButton = trainingInfo
+      ? '<div class="grid form-grid">' +
+        button("Ubah Dataset", "changeDatasetBtn", "button", "button-secondary") +
+        '</div>'
+      : "";
+    const body = summary + trainingStatus +
       '<h3>Pratinjau Dataset</h3>' + previewNote + sampleTable +
-      '<div id="datasetForm" class="stack">' +
-      '<div class="grid form-grid">' +
-      field("Kolom teks", '<select id="datasetTextColumn" required>' +
-        columnOptions(currentDataset.columns, currentDataset.text_column) + '</select>') +
-      field("Kolom label", '<select id="datasetLabelColumn" required>' +
-        columnOptions(currentDataset.columns, currentDataset.label_column) + '</select>') +
-      '</div><div class="grid form-grid">' +
-      button("Mulai Training", "startTrainingBtn", "button") +
-      button("Ubah Dataset", "changeDatasetBtn", "button", "button-secondary") +
-      '</div></div><div id="datasetResult" class="result-area"></div>';
+      datasetForm + changeButton +
+      '<div id="datasetResult" class="result-area"></div>';
     return card("Dataset Diunggah", body,
-      "Periksa pratinjau, pilih kolom teks dan label, lalu mulai training.");
+      trainingInfo
+        ? "Pratinjau dataset tetap tersedia setelah training selesai."
+        : "Periksa pratinjau, lalu mulai training dengan kolom yang dipilih otomatis.");
   }
 
   const body = '<div id="datasetForm" class="stack">' +
     field("File dataset (.csv)", '<input type="file" id="datasetFile" accept=".csv,text/csv">') +
-    '<p class="muted">Unggah CSV terlebih dahulu. Kolom teks dan label dipilih setelah pratinjau dataset tampil.</p>' +
+    '<p class="muted">Unggah CSV terlebih dahulu. Kolom teks dan label spam/ham dipilih otomatis.</p>' +
     button("Upload Dataset", "uploadDatasetBtn", "button") +
     '</div><div id="datasetResult" class="result-area"></div>';
   return card("Unggah Dataset", body,
@@ -180,6 +180,17 @@ function renderTraining(info = {}) {
   const split = '<div class="grid split-grid">' +
     '<article class="split-card"><strong>80%</strong><span>Data pelatihan</span></article>' +
     '<article class="split-card"><strong>20%</strong><span>Data pengujian</span></article></div>';
+  const comparisonRows = Object.entries(info.comparison_results || {}).map(([method, item]) => ({
+    "Metode": FEATURE_METHOD_LABELS[method] || method,
+    "Akurasi": pct(item.metrics.accuracy),
+    "Precision": pct(item.metrics.precision),
+    "Recall": pct(item.metrics.recall),
+    "F1-score": pct(item.metrics.f1_score)
+  }));
+  const comparison = comparisonRows.length
+    ? card("Perbandingan Metode Ekstraksi Fitur", resultTable(comparisonRows),
+      "Setiap metode menggunakan LinearSVC sebagai classifier. Perbandingan memakai pembagian data yang sama.")
+    : "";
   const body = '<div class="success-panel"><b>Dataset:</b> ' + esc(currentDataset.filename) +
     '<br><b>Kolom teks:</b> ' + esc(currentDataset.text_column) +
     ' · <b>Kolom label:</b> ' + esc(currentDataset.label_column) +
@@ -189,7 +200,7 @@ function renderTraining(info = {}) {
     (trainingInfo
       ? '<div class="success-panel"><b>Training selesai.</b> Hasil metrik dan sampel evaluasi tersedia pada halaman Evaluasi Model.</div>'
       : '<div class="empty-state">Training belum dijalankan. Kembali ke halaman Dataset dan tekan Mulai Training.</div>');
-  return card("Dataset dan Pembagian Data", body);
+  return card("Dataset dan Pembagian Data", body) + comparison;
 }
 
 function displayLabel(label) {
@@ -201,14 +212,35 @@ function displayLabel(label) {
   return normalized ? String(label) : "Label tidak tersedia";
 }
 
-function renderEvaluationExamples(title, examples) {
+function renderEvaluationExamples(samples) {
+  const categoryOptions = [
+    ["incorrect", "Prediksi Salah"],
+    ["spam", "Diprediksi Spam"],
+    ["ham", "Diprediksi Tidak Spam"]
+  ].map(([value, label]) =>
+    '<option value="' + esc(value) + '"' +
+    (value === evaluationExampleCategory ? " selected" : "") + '>' +
+    esc(label) + '</option>'
+  ).join("");
+  const categorySelector = field(
+    "Kategori hasil prediksi",
+    '<select id="evaluationExampleCategory">' + categoryOptions + '</select>'
+  );
+  const examples = evaluationExampleCategory === "incorrect"
+    ? [...(samples.spam || []), ...(samples.ham || [])]
+      .filter(item => !item.correct)
+      .slice(0, 50)
+    : (samples[evaluationExampleCategory] || []).filter(item => item.correct);
   const rows = examples.map(item => ({
     "Data uji": item.text + (item.text_truncated ? " … [teks dipotong]" : ""),
     "Label sebenarnya": displayLabel(item.actual_label),
-    "Hasil model": item.correct ? "Benar" : "Perlu diperiksa",
+    "Hasil model": item.correct ? "Benar" : "Salah",
     "Alasan model": item.reason
   }));
-  return card(title, resultTable(rows),
+  const table = rows.length
+    ? resultTable(rows)
+    : '<div class="empty-state">Tidak ada contoh prediksi salah pada hasil evaluasi ini.</div>';
+  return card("Contoh Hasil Prediksi", categorySelector + table,
     "Maksimal 50 contoh. Alasan menggunakan kata/frasa yang paling mendukung keputusan model.");
 }
 
@@ -219,7 +251,20 @@ function renderEvaluation(info = {}) {
   if (!info.metrics) {
     return card("Hasil Evaluasi", '<div class="empty-state">Belum ada hasil. Unggah dataset dan jalankan training terlebih dahulu.</div>');
   }
-  const metrics = info.metrics;
+  const comparison = info.comparison_results || {};
+  const availableMethods = FEATURE_METHOD_ORDER.filter(method =>
+    Object.prototype.hasOwnProperty.call(comparison, method)
+  );
+  if (!evaluationMethod || !availableMethods.includes(evaluationMethod)) {
+    evaluationMethod = info.training_info?.feature_method ||
+      availableMethods[0] || "tfidf";
+  }
+  const selected = comparison[evaluationMethod] || {
+    metrics: info.metrics,
+    training_info: info.training_info,
+    evaluation_samples: info.evaluation_samples
+  };
+  const metrics = selected.metrics;
   const matrix = metrics.confusion_matrix?.matrix || [[0, 0], [0, 0]];
   const metricCards = '<div class="grid metric-grid">' +
     '<article class="metric-box"><span>Accuracy</span><strong>' + pct(metrics.accuracy) + '</strong></article>' +
@@ -231,12 +276,23 @@ function renderEvaluation(info = {}) {
     '<tr><th>Tidak Spam</th><td>' + matrix[0][0] + '</td><td>' + matrix[0][1] + '</td></tr>' +
     '<tr><th>Spam</th><td>' + matrix[1][0] + '</td><td>' + matrix[1][1] + '</td></tr>' +
     '</tbody></table></div>';
-  const infoBody = metricCards + confusion +
+  const methodOptions = availableMethods.map(method =>
+    '<option value="' + esc(method) + '"' +
+    (method === evaluationMethod ? " selected" : "") + '>' +
+    esc(FEATURE_METHOD_LABELS[method]) + '</option>'
+  ).join("");
+  const methodSelector = availableMethods.length
+    ? field("Metode hasil evaluasi", '<select id="evaluationMethod">' +
+      methodOptions + '</select>')
+    : "";
+  const infoBody = methodSelector + metricCards + confusion +
     '<p class="muted">Metrik dihitung dari seluruh data uji. Contoh di bawah dikelompokkan berdasarkan hasil prediksi; kata/frasa adalah sinyal model, bukan alasan sebab-akibat yang pasti.</p>';
-  const samples = info.evaluation_samples;
+  const samples = selected.evaluation_samples ||
+    (evaluationMethod === info.training_info?.feature_method
+      ? info.evaluation_samples
+      : null);
   const sampleSections = samples
-    ? renderEvaluationExamples("Contoh diprediksi Spam", samples.spam || []) +
-      renderEvaluationExamples("Contoh diprediksi Tidak Spam", samples.ham || [])
+    ? renderEvaluationExamples(samples)
     : '<div class="empty-state">Contoh prediksi belum tersimpan. Jalankan training ulang untuk melihat alasan berbasis kata/frasa.</div>';
   return card("Metrik Evaluasi Model", infoBody) + sampleSections;
 }
@@ -274,6 +330,7 @@ async function renderPage(page) {
   } catch (error) {
     showToast(error.message, "error");
   }
+  evaluationInfo = info;
   const renderers = {
     dataset: () => renderDataset(info),
     preprocessing: renderPreprocessing,
@@ -348,20 +405,20 @@ async function processDataset(upload) {
         preview_columns: preview.preview_columns,
         preview_columns_truncated: preview.preview_columns_truncated,
         raw_sample: preview.raw_sample,
-        text_column: "",
-        label_column: "",
+        text_column: preview.text_column || "",
+        label_column: preview.label_column || "",
         label_distribution: preview.label_distribution,
         processed_sample: preview.processed_sample
       });
       pageView.innerHTML = renderDataset({});
-      showToast("Dataset berhasil diunggah. Pilih kolom teks dan label sebelum training.", "success");
+      showToast("Dataset berhasil diunggah. Kolom teks dan label dipilih otomatis.", "success");
       return;
     }
 
-    const textColumn = document.querySelector("#datasetTextColumn").value;
-    const labelColumn = document.querySelector("#datasetLabelColumn").value;
+    const textColumn = currentDataset.text_column;
+    const labelColumn = currentDataset.label_column;
     if (!textColumn || !labelColumn) {
-      showToast("Pilih kolom teks dan kolom label terlebih dahulu.", "error");
+      showToast("Kolom teks dan label tidak dapat ditentukan otomatis.", "error");
       return;
     }
     if (textColumn === labelColumn) {
@@ -371,7 +428,8 @@ async function processDataset(upload) {
     saveCurrentDataset({
       ...currentDataset,
       text_column: textColumn,
-      label_column: labelColumn
+      label_column: labelColumn,
+      feature_method: "all"
     });
     showResult("#datasetResult", '<div class="loading">Memeriksa kolom dan menyiapkan sampel preprocessing...</div>');
     const preview = await api.previewDatasetColumns(
@@ -395,6 +453,27 @@ async function processDataset(upload) {
       currentDataset.text_column,
       currentDataset.label_column
     );
+    if (result.comparison) {
+      const rows = Object.entries(result.comparison).map(([method, item]) => ({
+        "Metode": FEATURE_METHOD_LABELS[method] || method,
+        "Akurasi": pct(item.metrics.accuracy),
+        "Precision": pct(item.metrics.precision),
+        "Recall": pct(item.metrics.recall),
+        "F1-score": pct(item.metrics.f1_score)
+      }));
+      const errors = Object.entries(result.comparison_errors || {}).map(([method, message]) =>
+        '<li><b>' + esc(FEATURE_METHOD_LABELS[method] || method) + ':</b> ' +
+        esc(message) + '</li>'
+      ).join("");
+      showResult("#datasetResult",
+        '<div class="success-panel"><b>' + esc(result.message) + '</b></div>' +
+        resultTable(rows) +
+        (errors ? '<div class="error-panel"><b>Metode yang gagal:</b><ul>' + errors + '</ul></div>' : "")
+      );
+      showToast("Perbandingan metode selesai.", "success");
+      await renderPage(activePage);
+      return;
+    }
     showResult("#datasetResult", '<div class="success-panel"><b>' + esc(result.message) +
       '</b><br>' + fmt(result.training_info.total_data) +
       ' data valid diproses. Evaluasi selesai. Hasil tersedia pada halaman Evaluasi Model.</div>');
@@ -450,6 +529,17 @@ pageView.addEventListener("submit", async event => {
   } finally {
     buttonElement.disabled = false;
   }
+});
+
+pageView.addEventListener("change", event => {
+  if (event.target.id === "evaluationMethod") {
+    evaluationMethod = event.target.value;
+  } else if (event.target.id === "evaluationExampleCategory") {
+    evaluationExampleCategory = event.target.value;
+  } else {
+    return;
+  }
+  pageView.innerHTML = renderEvaluation(evaluationInfo);
 });
 
 pageView.addEventListener("click", async event => {
